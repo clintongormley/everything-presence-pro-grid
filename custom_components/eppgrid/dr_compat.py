@@ -163,9 +163,8 @@ def existing_area_id(hass: HomeAssistant, area_id: str | None) -> str | None:
     """Return ``area_id`` if that area exists, else ``None``.
 
     HA 2026.12 raises when a device is put in an area that does not exist, and a
-    stored area id goes stale when the user deletes the area. Older HA accepted
-    the id and showed the device in no area, which is what ``None`` gives on
-    every version.
+    stored area id goes stale when the area is deleted, so callers skip the area
+    write when this returns ``None``.
     """
     if area_id is None or ar.async_get(hass).async_get_area(area_id) is None:
         return None
