@@ -615,21 +615,6 @@ async def test_renaming_group_area_keeps_it_on_the_group(
     assert _group_device(hass, bedroom_group["group"]).area_id == area_id
 
 
-async def test_unloaded_manager_ignores_area_deletion(
-    hass: HomeAssistant,
-    config_entry: MockConfigEntry,
-    bedroom_group: dict,
-) -> None:
-    device_groups = bedroom_group["manager"].device_groups
-    assert await hass.config_entries.async_unload(config_entry.entry_id)
-    await hass.async_block_till_done()
-
-    ar.async_get(hass).async_delete(bedroom_group["area"].id)
-    await hass.async_block_till_done()
-
-    assert device_groups.get_group(bedroom_group["group"]["id"])["area_id"] == bedroom_group["area"].id
-
-
 async def test_area_deleted_while_unloaded_is_cleared_at_setup(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,

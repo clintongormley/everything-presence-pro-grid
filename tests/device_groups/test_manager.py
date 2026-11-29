@@ -308,6 +308,18 @@ class TestFullPayload:
 
 
 class TestAreaRegistry:
+    async def test_stopped_manager_ignores_area_deletion(
+        self, hass: HomeAssistant, manager: DeviceGroupManager
+    ) -> None:
+        area = ar.async_get(hass).async_create("Bedroom")
+        group = await manager.async_create(name="A", sources=["AA:BB:CC:DD:EE:FF"], area_id=area.id)
+        await manager.async_stop()
+
+        ar.async_get(hass).async_delete(area.id)
+        await hass.async_block_till_done()
+
+        assert manager.get_group(group["id"])["area_id"] == area.id
+
     async def test_start_clears_areas_that_no_longer_exist(self, hass: HomeAssistant, store: EPPGridStore) -> None:
         office = ar.async_get(hass).async_create("Office")
         m1 = DeviceGroupManager(hass, store)
