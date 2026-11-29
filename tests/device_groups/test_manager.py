@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 
 from custom_components.eppgrid.device_groups import DeviceGroupManager
 from custom_components.eppgrid.storage import EPPGridStore
@@ -304,3 +305,25 @@ class TestFullPayload:
                 area_id=None,
                 zone_groups=[{"id": "rest_of_room", "name": "My RoR", "members": []}],
             )
+
+
+class TestAreaRegistry:
+    async def test_start_clears_areas_that_no_longer_exist(self, hass: HomeAssistant, store: EPPGridStore) -> None:
+        office = ar.async_get(hass).async_create("Office")
+        m1 = DeviceGroupManager(hass, store)
+        await m1.async_start()
+        kept = await m1.async_create(name="A", sources=["AA:BB:CC:DD:EE:FF"], area_id=office.id)
+        gone = await m1.async_create(name="B", sources=["11:22:33:44:55:66"], area_id="gone")
+        await m1.async_stop()
+
+        m2 = DeviceGroupManager(hass, store)
+        await m2.async_start()
+        try:
+            assert m2.get_group(kept["id"])["area_id"] == office.id
+            assert m2.get_group(gone["id"])["area_id"] is None
+        finally:
+            await m2.async_stop()
+
+        store2 = EPPGridStore(hass)
+        await store2.async_load()
+        assert {g["id"]: g["area_id"] for g in store2.device_groups} == {kept["id"]: office.id, gone["id"]: None}

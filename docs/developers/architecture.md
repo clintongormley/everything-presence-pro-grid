@@ -503,7 +503,9 @@ devices' existing ESPHome presence/zone entities:
     to `storage.py`, (re)spawn an `Aggregator` per group, fire change listeners
     (consumed by the WS subscription), and ask the binary_sensor platform to
     reconcile entities. Delete also removes the group's HA device-registry
-    entry.
+    entry. It clears a deleted area from every group placed in it — at start-up
+    for areas deleted while it was not running, and from the area registry's
+    `remove` event while it runs — as HA does for devices.
 - **`Aggregator` (`_aggregator.py`)** — one per group. Subscribes to the member
     entities' state changes via `async_track_state_change_event` and recomputes
     three output maps: `presence[slot]`, `zone_groups[zg_id]`, and
@@ -537,11 +539,10 @@ devices' existing ESPHome presence/zone entities:
     `async_setup_entry`. A `_PlatformProxy.sync_all()` reconciles live entities
     to the current group definitions (presence / zone-group / zone-passthrough
     entity classes), wiring each to its aggregator output key, and applies each
-    group's `area_id` to the HA device registry. Deleting an area clears it from
-    every group placed in it, as HA does for devices. A stored `area_id` whose
-    area no longer exists (deleted while eppgrid was not running, or before it
-    cleared deleted areas) is not applied and the device keeps its current area,
-    because HA 2026.12 refuses to put a device in an area that does not exist.
+    group's `area_id` to the HA device registry. A stored `area_id` whose area
+    no longer exists (the panel saved an area deleted a moment before) is not
+    applied and the device keeps its current area, because HA 2026.12 refuses to
+    put a device in an area that does not exist.
 - **WS API (`websocket_api/_device_groups.py`)** — admin-only list / create /
     update / delete / subscribe commands. See data-catalog.md for the message
     schemas. Note the wire param is `group_id` (not `id`) because HA reserves

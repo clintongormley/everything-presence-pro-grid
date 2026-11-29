@@ -9,6 +9,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF
 from homeassistant.const import STATE_ON
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -617,30 +618,49 @@ async def test_unloaded_manager_ignores_area_deletion(
     assert device_groups.get_group(bedroom_group["group"]["id"])["area_id"] == bedroom_group["area"].id
 
 
-@pytest.fixture
-async def group_whose_area_was_deleted(
+async def test_area_deleted_while_unloaded_is_cleared_at_setup(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
     bedroom_group: dict,
+) -> None:
+    group = bedroom_group["group"]
+    area_id = bedroom_group["area"].id
+    area_reg = ar.async_get(hass)
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    area_reg.async_delete(area_id)
+    await hass.async_block_till_done()
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN].device_groups.get_group(group["id"])["area_id"] is None
+
+    assert area_reg.async_create("Bedroom").id == area_id
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _group_device(hass, group).area_id is None
+
+
+@pytest.fixture
+async def group_whose_area_was_deleted(
+    hass: HomeAssistant,
+    bedroom_group: dict,
 ) -> dict:
-    """A device group whose stored area was deleted while eppgrid was not loaded
-    (or ran a version that did not clear it), so the group still names it.
+    """A loaded device group whose stored area no longer exists, as when the
+    panel saves a group with an area deleted a moment before.
 
     HA 2026.12 refuses to put a device in an area that does not exist, so every
     later write of that stored id must be skipped.
     """
     group = bedroom_group["group"]
     area_id = bedroom_group["area"].id
-    assert await hass.config_entries.async_unload(config_entry.entry_id)
-    await hass.async_block_till_done()
+    manager = bedroom_group["manager"]
     ar.async_get(hass).async_delete(area_id)
     await hass.async_block_till_done()
-    assert await hass.config_entries.async_setup(config_entry.entry_id)
-    await hass.async_block_till_done()
+    stored = next(g for g in manager.store.device_groups if g["id"] == group["id"])
+    stored["area_id"] = area_id
 
-    manager = hass.data[DOMAIN]
     assert _group_device(hass, group).area_id is None
-    assert manager.device_groups.get_group(group["id"])["area_id"] == area_id
     return {"group": group, "source": bedroom_group["source"], "manager": manager}
 
 
@@ -688,19 +708,23 @@ async def test_editing_group_with_deleted_area_keeps_area_set_by_hand(
     assert dev_reg.async_get(dev.id).area_id == office.id
 
 
-async def test_reload_with_deleted_group_area_still_creates_entities(
+async def test_platform_reload_with_deleted_group_area_still_creates_entities(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
     group_whose_area_was_deleted: dict,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Reloads only the binary_sensor platform: a full reload restarts the
+    manager, which clears the missing area before the platform sees it."""
     group = group_whose_area_was_deleted["group"]
 
-    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    assert await hass.config_entries.async_unload_platforms(config_entry, [Platform.BINARY_SENSOR])
+    await hass.config_entries.async_forward_entry_setups(config_entry, [Platform.BINARY_SENSOR])
     await hass.async_block_till_done()
 
     assert config_entry.state is ConfigEntryState.LOADED
     assert "not found" not in caplog.text
+    assert _group_device(hass, group).area_id is None
 
     uid = f"eppgrid_device_group_{group['id']}_occupancy"
     entity_id = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, uid)
@@ -719,6 +743,7 @@ async def test_presence_change_with_deleted_group_area_logs_no_error(
     await hass.async_block_till_done()
 
     assert "not found" not in caplog.text
+    assert _group_device(hass, group).area_id is None
     uid = f"eppgrid_device_group_{group['id']}_occupancy"
     entity_id = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, uid)
     assert hass.states.get(entity_id).state == STATE_ON
