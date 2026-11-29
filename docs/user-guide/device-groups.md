@@ -69,6 +69,7 @@ just that zone.
 | You rename a source device or zone            | Display names update; the helper's entities keep their unique IDs and don't break.                                                      |
 | You remove a source device entirely           | The group keeps it in its source list but shows it as unavailable, and the helper ignores it. Edit the group to remove or replace it.   |
 | You need one device's rest-of-room separately | The group exposes a single combined Rest of room sensor. Use the physical device's own Rest-of-room entity for per-device tracking.     |
+| You delete the group's area in Home Assistant | The device keeps its current area, and moves back if you recreate an area with that name. Pick a new area in the group editor.          |
 
 ## Where to next
 

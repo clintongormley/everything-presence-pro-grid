@@ -81,9 +81,10 @@ class _PlatformProxy:
         a group is deleted or a zone group is removed).
 
         `reconcile_area` writes each group's stored area_id to the HA device
-        registry; pass False for state-driven syncs (every presence change)
-        so we don't continuously overwrite an area the user set manually — area
-        only changes via group CRUD.
+        registry, unless that area has been deleted; pass False for
+        state-driven syncs (every presence change) so we don't continuously
+        overwrite an area the user set manually — area only changes via group
+        CRUD.
         """
         new_entities: list[BinarySensorEntity] = []
         for group in groups:
@@ -166,22 +167,26 @@ class _PlatformProxy:
     def _apply_area_assignments(self, groups: list[dict[str, Any]], *, force: bool) -> None:
         """Reconcile each group's HA device area to its stored area_id.
 
-        ``force`` (group CRUD): the stored area_id is authoritative — set it
-        unconditionally, including clearing to None when the user removes the
-        area.
+        ``force`` (group CRUD): the stored area_id is authoritative — set it,
+        including clearing to None when the user removes the area.
 
         not ``force`` (state-driven sync): only apply an *initial* area to a
         device that has none yet. This covers a device first created by a late
         state/registry sync (e.g. its source was enabled after the group was
         created) without overwriting an area the user set manually on every
         presence change.
+
+        In both modes a stored area that has since been deleted is not applied:
+        the device keeps whatever area it is in now.
         """
         dr_ = dr.async_get(self._hass)
         for g in groups:
             dev = device_by_identifier(dr_, (DOMAIN, f"device_group:{g['id']}"), self._entry_id)
             if dev is None:
                 continue
-            target = existing_area_id(self._hass, g.get("area_id"))
+            target = g.get("area_id")
+            if target is not None and existing_area_id(self._hass, target) is None:
+                continue
             if force:
                 if dev.area_id != target:
                     dr_.async_update_device(dev.id, area_id=target)

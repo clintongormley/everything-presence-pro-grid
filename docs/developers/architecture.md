@@ -538,8 +538,9 @@ devices' existing ESPHome presence/zone entities:
     to the current group definitions (presence / zone-group / zone-passthrough
     entity classes), wiring each to its aggregator output key, and applies each
     group's `area_id` to the HA device registry. A stored `area_id` whose area
-    the user has since deleted counts as no area, because HA 2026.12 refuses to
-    put a device in an area that does not exist.
+    the user has since deleted is not applied and the device keeps its current
+    area, because HA 2026.12 refuses to put a device in an area that does not
+    exist.
 - **WS API (`websocket_api/_device_groups.py`)** — admin-only list / create /
     update / delete / subscribe commands. See data-catalog.md for the message
     schemas. Note the wire param is `group_id` (not `id`) because HA reserves

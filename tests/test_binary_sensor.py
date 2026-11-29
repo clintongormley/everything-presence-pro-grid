@@ -564,6 +564,29 @@ async def test_updating_group_with_deleted_area_succeeds(
     assert dev.area_id is None
 
 
+async def test_editing_group_with_deleted_area_keeps_area_set_by_hand(
+    hass: HomeAssistant,
+    group_whose_area_was_deleted: dict,
+) -> None:
+    group = group_whose_area_was_deleted["group"]
+    manager = group_whose_area_was_deleted["manager"]
+    dev_reg = dr.async_get(hass)
+    dev = get_device_by_identifier(dev_reg, (DOMAIN, f"device_group:{group['id']}"))
+    office = ar.async_get(hass).async_create("Office")
+    dev_reg.async_update_device(dev.id, area_id=office.id)
+
+    await manager.device_groups.async_update(
+        id=group["id"],
+        name="Renamed",
+        sources=group["sources"],
+        area_id=group["area_id"],
+        zone_groups=[],
+    )
+    await hass.async_block_till_done()
+
+    assert dev_reg.async_get(dev.id).area_id == office.id
+
+
 async def test_reload_with_deleted_group_area_still_creates_entities(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
