@@ -6825,6 +6825,7 @@ class TestConfigureDevice:
         which would also drop the new name. The name is still applied and the
         device keeps the area it had.
         """
+        from homeassistant.helpers import area_registry as ar
         from homeassistant.helpers import device_registry as dr
 
         from custom_components.eppgrid.device_manager import ManagedDevice
@@ -6832,6 +6833,8 @@ class TestConfigureDevice:
 
         mock_dm = await setup_integration(hass, config_entry)
         device = await self._make_device(hass)
+        office = ar.async_get(hass).async_create("Office")
+        dr.async_get(hass).async_update_device(device.id, area_id=office.id)
         mac = "AA:BB:CC:DD:EE:FF"
         mock_dm.devices[mac] = ManagedDevice(mac=mac, name="x", host="192.168.1.50", device_id=device.id)
         mock_dm.store.devices = {}
@@ -6842,7 +6845,7 @@ class TestConfigureDevice:
 
         updated = dr.async_get(hass).async_get(device.id)
         assert updated.name_by_user == "Kitchen Sensor"
-        assert updated.area_id is None
+        assert updated.area_id == office.id
         connection.send_result.assert_called_once_with(4)
 
     async def test_configure_device_no_name_or_area_still_fires_event(
