@@ -81,7 +81,7 @@ class _PlatformProxy:
         a group is deleted or a zone group is removed).
 
         `reconcile_area` writes each group's stored area_id to the HA device
-        registry, unless that area has been deleted. It is True at platform
+        registry, unless that area no longer exists. It is True at platform
         setup (every start and reload) and on group create/update/delete; pass
         False for state-driven syncs (every presence change) so an area the user
         set by hand is not overwritten on every motion event.

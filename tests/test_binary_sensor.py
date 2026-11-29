@@ -443,9 +443,10 @@ async def test_presence_change_does_not_overwrite_manual_area(
     config_entry: MockConfigEntry,
     enable_custom_integrations,
 ) -> None:
-    """Area reconciliation must happen only on group CRUD, not on every presence
-    transition — otherwise a manual area the user sets on the group device gets
-    reverted on the next motion event."""
+    """Area reconciliation must happen only at platform setup and on group
+    create/update/delete, not on every presence transition — otherwise a manual
+    area the user sets on the group device gets reverted on the next motion
+    event."""
     a = register_esphome_source(hass, "AA:BB:CC:DD:EE:FF", "occupancy")
     hass.states.async_set(a.entity_id, STATE_OFF)
 
