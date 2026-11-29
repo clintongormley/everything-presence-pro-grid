@@ -7,7 +7,9 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from homeassistant.core import Event
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 
 from ..const import MAX_DEVICE_GROUPS
 from ..const import MAX_SOURCES_PER_DEVICE_GROUP
@@ -34,14 +36,21 @@ class DeviceGroupManager:
         self._platform_proxy: Any = None
         self._device_name_fn: Callable[[str], str] = lambda m: m
         self._zone_name_fn: Callable[[str, int], str | None] = lambda m, i: None
+        self._unsub_area_registry: Callable[[], None] | None = None
 
     async def async_start(self) -> None:
         """Initialize state from the store — spawn an aggregator per group."""
         for group in self._store.device_groups:
             await self._spawn_aggregator(group)
+        self._unsub_area_registry = self._hass.bus.async_listen(
+            ar.EVENT_AREA_REGISTRY_UPDATED, self._on_area_registry_updated
+        )
 
     async def async_stop(self) -> None:
         """Stop all aggregators and clear state."""
+        if self._unsub_area_registry is not None:
+            self._unsub_area_registry()
+            self._unsub_area_registry = None
         for agg in self._aggregators.values():
             await agg.async_stop()
         self._aggregators.clear()
@@ -87,6 +96,23 @@ class DeviceGroupManager:
         # reverted on every motion event. Area only changes via group CRUD.
         if self._platform_proxy is not None:
             self._platform_proxy.sync_all(self.list_groups(), reconcile_area=False)
+
+    async def _on_area_registry_updated(self, event: Event) -> None:
+        """Forget a deleted area, as HA does for devices and entities.
+
+        A stored id would otherwise be reapplied if an area with the same name
+        (and so the same id) were created later.
+        """
+        if event.data.get("action") != "remove":
+            return
+        area_id = event.data.get("area_id")
+        placed = [g for g in self._store.device_groups if g.get("area_id") == area_id]
+        if not placed:
+            return
+        for group in placed:
+            group["area_id"] = None
+        await self._store.async_save()
+        self._fire_change()
 
     # -- Listener registration ------------------------------------------------
 

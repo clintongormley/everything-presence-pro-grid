@@ -1435,7 +1435,7 @@ definitions:
     {
         "id": str,  # UUID hex, server-assigned
         "name": str,  # 1-128 chars
-        "area_id": str | None,  # HA area applied to the group's device (a deleted area is not applied; the device keeps its area)
+        "area_id": str | None,  # HA area applied to the group's device; cleared when the area is deleted, and not applied if it no longer exists
         "sources": [str, ...],  # 1-8 member MACs (uppercase)
         "zone_groups": [
             {

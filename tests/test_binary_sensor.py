@@ -512,18 +512,17 @@ async def test_late_created_group_device_gets_configured_area(
     assert dev.area_id == area.id
 
 
+def _group_device(hass: HomeAssistant, group: dict) -> dr.DeviceEntry | None:
+    return get_device_by_identifier(dr.async_get(hass), (DOMAIN, f"device_group:{group['id']}"))
+
+
 @pytest.fixture
-async def group_whose_area_was_deleted(
+async def bedroom_group(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
     enable_custom_integrations,
 ) -> dict:
-    """A device group whose stored area the user has since deleted in HA.
-
-    Deleting an area clears it from the group's device, but the group keeps the
-    old area id. HA 2026.12 refuses to put a device in an area that does not
-    exist, so every later write of that stored id must be skipped.
-    """
+    """A loaded device group placed in a Bedroom area, its device in Bedroom."""
     area = ar.async_get(hass).async_create("Bedroom")
     a = register_esphome_source(hass, "AA:BB:CC:DD:EE:FF", "occupancy")
     hass.states.async_set(a.entity_id, STATE_OFF)
@@ -534,13 +533,115 @@ async def group_whose_area_was_deleted(
         name="Bedroom Presence", sources=["AA:BB:CC:DD:EE:FF"], area_id=area.id
     )
     await hass.async_block_till_done()
+    assert _group_device(hass, group).area_id == area.id
+    return {"group": group, "area": area, "source": a.entity_id, "manager": manager}
 
-    ar.async_get(hass).async_delete(area.id)
+
+async def test_deleting_group_area_clears_it_from_the_group(
+    hass: HomeAssistant,
+    bedroom_group: dict,
+) -> None:
+    group = bedroom_group["group"]
+    device_groups = bedroom_group["manager"].device_groups
+    changes: list[None] = []
+    device_groups.on_change(lambda: changes.append(None))
+
+    ar.async_get(hass).async_delete(bedroom_group["area"].id)
     await hass.async_block_till_done()
-    dev = get_device_by_identifier(dr.async_get(hass), (DOMAIN, f"device_group:{group['id']}"))
-    assert dev is not None and dev.area_id is None
-    assert manager.device_groups.get_group(group["id"])["area_id"] == area.id
-    return {"group": group, "source": a.entity_id, "manager": manager}
+
+    assert device_groups.get_group(group["id"])["area_id"] is None
+    assert _group_device(hass, group).area_id is None
+    assert changes
+
+
+async def test_recreated_area_does_not_take_back_the_group_device(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    bedroom_group: dict,
+) -> None:
+    """HA derives an area's id from its name, so an area created again with the
+    old name gets the deleted area's id."""
+    group = bedroom_group["group"]
+    area_reg = ar.async_get(hass)
+    area_reg.async_delete(bedroom_group["area"].id)
+    await hass.async_block_till_done()
+    assert area_reg.async_create("Bedroom").id == bedroom_group["area"].id
+
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _group_device(hass, group).area_id is None
+
+    device_groups = hass.data[DOMAIN].device_groups
+    stored = device_groups.get_group(group["id"])
+    assert stored["area_id"] is None
+    await device_groups.async_update(
+        id=group["id"], name="Renamed", sources=stored["sources"], area_id=stored["area_id"], zone_groups=[]
+    )
+    await hass.async_block_till_done()
+    assert _group_device(hass, group).area_id is None
+
+
+async def test_deleting_another_area_leaves_a_group_alone(
+    hass: HomeAssistant,
+    bedroom_group: dict,
+) -> None:
+    device_groups = bedroom_group["manager"].device_groups
+    office = ar.async_get(hass).async_create("Office")
+    b = register_esphome_source(hass, "11:22:33:44:55:66", "occupancy")
+    hass.states.async_set(b.entity_id, STATE_OFF)
+    office_group = await device_groups.async_create(
+        name="Office Presence", sources=["11:22:33:44:55:66"], area_id=office.id
+    )
+    await hass.async_block_till_done()
+
+    ar.async_get(hass).async_delete(bedroom_group["area"].id)
+    await hass.async_block_till_done()
+
+    assert device_groups.get_group(office_group["id"])["area_id"] == office.id
+    assert _group_device(hass, office_group).area_id == office.id
+    assert device_groups.get_group(bedroom_group["group"]["id"])["area_id"] is None
+
+
+async def test_unloaded_manager_ignores_area_deletion(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    bedroom_group: dict,
+) -> None:
+    device_groups = bedroom_group["manager"].device_groups
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    ar.async_get(hass).async_delete(bedroom_group["area"].id)
+    await hass.async_block_till_done()
+
+    assert device_groups.get_group(bedroom_group["group"]["id"])["area_id"] == bedroom_group["area"].id
+
+
+@pytest.fixture
+async def group_whose_area_was_deleted(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    bedroom_group: dict,
+) -> dict:
+    """A device group whose stored area was deleted while eppgrid was not loaded
+    (or ran a version that did not clear it), so the group still names it.
+
+    HA 2026.12 refuses to put a device in an area that does not exist, so every
+    later write of that stored id must be skipped.
+    """
+    group = bedroom_group["group"]
+    area_id = bedroom_group["area"].id
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    ar.async_get(hass).async_delete(area_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    manager = hass.data[DOMAIN]
+    assert _group_device(hass, group).area_id is None
+    assert manager.device_groups.get_group(group["id"])["area_id"] == area_id
+    return {"group": group, "source": bedroom_group["source"], "manager": manager}
 
 
 async def test_updating_group_with_deleted_area_succeeds(

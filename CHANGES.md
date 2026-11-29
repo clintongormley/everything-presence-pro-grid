@@ -9,10 +9,10 @@ firmware downloads, see the
 - On Home Assistant 2026.12, deleting an area that a device group was placed in
     no longer breaks the group. Before, Home Assistant logged an error at every
     start and on every presence change, and saving the group in the panel
-    reported "Area not found" although the change was saved. The group's device
-    keeps whatever area it is in now, and goes back into the area if you create
-    one with the same name again; choose a new area in the group editor to move
-    it.
+    reported "Area not found" although the change was saved. Deleting an area
+    now also removes it from any device group placed in it, as Home Assistant
+    does for devices, so the group's device has no area until you choose a new
+    one in the group editor.
 - On Home Assistant 2026.12, renaming a sensor in the panel while choosing an
     area that has just been deleted keeps the new name instead of failing.
 - Home Assistant no longer logs a warning that Everything Presence Grid looks up
