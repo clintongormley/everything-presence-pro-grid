@@ -24,6 +24,7 @@ from custom_components.eppgrid.dr_compat import config_entry_id_for_domain
 from custom_components.eppgrid.dr_compat import device_by_connection
 from custom_components.eppgrid.dr_compat import device_by_identifier
 from custom_components.eppgrid.dr_compat import with_related_devices
+from tests.ha_harness import MockConfigEntry
 
 _IDENTIFIER = ("eppgrid", "device_group:abc")
 _CONNECTION = ("mac", "11:22:33:44:55:66")
@@ -37,6 +38,7 @@ class _NewRegistry:
         self.result = result
         self.by_identifier_calls: list[tuple] = []
         self.by_connection_calls: list[tuple] = []
+        self.any_entry_calls: list[tuple] = []
         self.bare_calls: list[tuple] = []
 
     def async_get_device_by_identifier(self, identifier, config_entry_id):
@@ -46,6 +48,10 @@ class _NewRegistry:
     def async_get_device_by_connection(self, connection, config_entry_id):
         self.by_connection_calls.append((connection, config_entry_id))
         return self.result
+
+    def async_get_devices(self, *, identifiers=None, connections=None, config_entry_id=None):
+        self.any_entry_calls.append((identifiers, connections, config_entry_id))
+        return [self.result]
 
     def async_get_device(self, identifiers=None, connections=None):
         self.bare_calls.append((identifiers, connections))
@@ -84,14 +90,18 @@ class TestDeviceByIdentifier:
         assert result is sentinel
         assert reg.bare_calls == [({_IDENTIFIER}, None)]
 
-    def test_missing_entry_id_falls_back_to_bare_lookup(self) -> None:
-        """Without a config entry to scope by, the entry-scoped API can't be used."""
-        reg = _NewRegistry(object())
+    def test_missing_entry_id_searches_every_entry(self) -> None:
+        """Without a config entry to scope by, search every entry with the
+        lookup that is not deprecated (the bare one is, from HA 2026.9)."""
+        sentinel = object()
+        reg = _NewRegistry(sentinel)
 
-        device_by_identifier(reg, _IDENTIFIER, None)
+        result = device_by_identifier(reg, _IDENTIFIER, None)
 
+        assert result is sentinel
         assert reg.by_identifier_calls == []
-        assert reg.bare_calls == [({_IDENTIFIER}, None)]
+        assert reg.any_entry_calls == [({_IDENTIFIER}, None, None)]
+        assert reg.bare_calls == []
 
 
 class TestDeviceByConnection:
@@ -105,10 +115,10 @@ class TestDeviceByConnection:
         assert reg.by_connection_calls == [(_CONNECTION, _ENTRY_ID)]
         assert reg.bare_calls == []
 
-    def test_missing_entry_id_falls_back_to_bare_lookup(self) -> None:
+    def test_missing_entry_id_searches_every_entry(self) -> None:
         """Case 3: an ESPHome device not yet discovered has no known entry id;
-        the bare connection lookup stays correct because eppgrid never registers
-        a MAC-connection device, so the match is unambiguous."""
+        searching every entry stays correct because eppgrid never registers a
+        MAC-connection device, so the match is unambiguous."""
         sentinel = object()
         reg = _NewRegistry(sentinel)
 
@@ -116,7 +126,14 @@ class TestDeviceByConnection:
 
         assert result is sentinel
         assert reg.by_connection_calls == []
-        assert reg.bare_calls == [(None, {_CONNECTION})]
+        assert reg.any_entry_calls == [(None, {_CONNECTION}, None)]
+        assert reg.bare_calls == []
+
+    def test_missing_entry_id_and_no_match_returns_none(self) -> None:
+        reg = _NewRegistry(None)
+        reg.async_get_devices = lambda **kwargs: []
+
+        assert device_by_connection(reg, _CONNECTION, None) is None
 
     def test_old_ha_falls_back_to_bare_lookup(self) -> None:
         sentinel = object()
@@ -332,3 +349,21 @@ class TestWithRelatedDevices:
         monkeypatch.setattr(ha_dr, "async_entries_for_parent_device", _fake_children({}), raising=False)
 
         assert with_related_devices(_CompositeRegistry({}), []) == set()
+
+
+async def test_lookups_without_entry_id_log_no_deprecation(hass, caplog) -> None:
+    """On a real registry, a lookup with no config entry to scope by finds the
+    device without HA reporting a deprecated call from eppgrid."""
+    entry = MockConfigEntry(domain="esphome")
+    entry.add_to_hass(hass)
+    reg = ha_dr.async_get(hass)
+    device = reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        connections={_CONNECTION},
+        identifiers={("esphome", "abc")},
+    )
+
+    assert device_by_connection(reg, _CONNECTION, None).id == device.id
+    assert device_by_identifier(reg, ("esphome", "abc"), None).id == device.id
+    assert device_by_connection(reg, ("mac", "00:00:00:00:00:00"), None) is None
+    assert "deprecated" not in caplog.text

@@ -4,9 +4,9 @@ HA 2026.8 made device identifiers and connections unique *per config entry* and
 added the entry-scoped lookups ``async_get_device_by_identifier`` /
 ``async_get_device_by_connection``, deprecating the bare
 ``async_get_device(identifiers=…/connections=…)`` (which can now match more than
-one device). eppgrid still supports HA 2025.2 (``hacs.json``), where the new
-methods don't exist, so these helpers feature-detect the entry-scoped API and
-fall back to the bare lookup on older HA.
+one device; HA reports a call to it from 2026.9). eppgrid still supports HA
+2025.2 (``hacs.json``), where the new methods don't exist, so these helpers
+feature-detect the entry-scoped API and fall back to the bare lookup on older HA.
 
 Feature detection is by ``hasattr`` on the registry — the HA-idiomatic
 capability check — rather than a version string, so it survives backports.
@@ -22,6 +22,18 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.device_registry import DeviceRegistry
 
 
+def _first_device(registry: DeviceRegistry, **lookup: Any) -> DeviceEntry | None:
+    """Return the first device matching ``lookup`` in any config entry.
+
+    Uses ``async_get_devices`` where it exists (HA 2026.8+), because HA reports
+    the bare ``async_get_device`` as deprecated from 2026.9.
+    """
+    get_all = getattr(registry, "async_get_devices", None)
+    if get_all is not None:
+        return next(iter(get_all(**lookup)), None)
+    return registry.async_get_device(**lookup)
+
+
 def device_by_identifier(
     registry: DeviceRegistry,
     identifier: tuple[str, str],
@@ -29,13 +41,13 @@ def device_by_identifier(
 ) -> DeviceEntry | None:
     """Look up a device by a single identifier, scoped to its owning config entry.
 
-    On HA 2026.8+ this uses the unambiguous entry-scoped lookup; on older HA (or
-    when ``config_entry_id`` is unknown) it falls back to the bare identifier
-    lookup, which was globally unique pre-2026.8.
+    On HA 2026.8+ this uses the unambiguous entry-scoped lookup, or searches
+    every entry when ``config_entry_id`` is unknown; on older HA it falls back to
+    the bare identifier lookup, which was globally unique pre-2026.8.
     """
     if config_entry_id and hasattr(registry, "async_get_device_by_identifier"):
         return registry.async_get_device_by_identifier(identifier, config_entry_id)
-    return registry.async_get_device(identifiers={identifier})
+    return _first_device(registry, identifiers={identifier})
 
 
 def device_by_connection(
@@ -45,17 +57,18 @@ def device_by_connection(
 ) -> DeviceEntry | None:
     """Look up a device by a single connection, scoped to its owning config entry.
 
-    On HA 2026.8+ this uses the unambiguous entry-scoped lookup; on older HA (or
-    when ``config_entry_id`` is unknown — a transient pre-discovery window) it
-    falls back to the bare connection lookup. That fallback is safe because
-    eppgrid never registers a MAC-connection device of its own and the ESPHome
-    device is normally the sole registry entry for that MAC; it would only pick
-    the wrong device if some *other* integration claimed the identical MAC, which
-    the entry-scoped path (used once the id is known) rules out.
+    On HA 2026.8+ this uses the unambiguous entry-scoped lookup; when
+    ``config_entry_id`` is unknown (a transient pre-discovery window) it takes
+    the first device with that MAC from any entry, and on older HA it falls back
+    to the bare connection lookup. Searching every entry is safe because eppgrid
+    never registers a MAC-connection device of its own and the ESPHome device is
+    normally the sole registry entry for that MAC; it would only pick the wrong
+    device if some *other* integration claimed the identical MAC, which the
+    entry-scoped path (used once the id is known) rules out.
     """
     if config_entry_id and hasattr(registry, "async_get_device_by_connection"):
         return registry.async_get_device_by_connection(connection, config_entry_id)
-    return registry.async_get_device(connections={connection})
+    return _first_device(registry, connections={connection})
 
 
 def config_entry_id_for_domain(hass: Any, device: DeviceEntry, domain: str) -> str | None:

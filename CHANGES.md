@@ -4,6 +4,11 @@ User-facing changes to Everything Presence Grid. For full release assets and
 firmware downloads, see the
 [GitHub releases page](https://github.com/clintongormley/everything-presence-pro-grid/releases).
 
+## Unreleased
+
+- Home Assistant no longer logs a warning that Everything Presence Grid looks up
+    devices in a way that stops working in Home Assistant 2027.8.
+
 ## v1.11.0 — 2026-11-27
 
 - The LED's connection status animations can now be switched off, with **Status
