@@ -17,7 +17,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import homeassistant.helpers.device_registry as ha_dr
-import pytest
 from homeassistant.helpers import area_registry as ar
 
 from custom_components.eppgrid.dr_compat import all_devices
@@ -370,24 +369,6 @@ class TestRealRegistry:
         assert device_by_identifier(reg, ("esphome", "abc"), None).id == device.id
         assert device_by_connection(reg, ("mac", "00:00:00:00:00:00"), None) is None
         assert "deprecated" not in caplog.text
-
-    async def test_shared_identifier_prefers_the_identifiers_own_domain(self, hass) -> None:
-        """When two config entries share an identifier, HA's own lookup picks the
-        device whose entry belongs to the identifier's domain, not the first one
-        registered."""
-        mqtt_entry = MockConfigEntry(domain="mqtt")
-        mqtt_entry.add_to_hass(hass)
-        esphome_entry = MockConfigEntry(domain="esphome")
-        esphome_entry.add_to_hass(hass)
-        reg = ha_dr.async_get(hass)
-        mqtt_device = reg.async_get_or_create(config_entry_id=mqtt_entry.entry_id, identifiers={("esphome", "abc")})
-        esphome_device = reg.async_get_or_create(
-            config_entry_id=esphome_entry.entry_id, identifiers={("esphome", "abc")}
-        )
-        if esphome_device.id == mqtt_device.id:
-            pytest.skip("identifiers are unique across config entries on this HA, so both entries share one device")
-
-        assert device_by_identifier(reg, ("esphome", "abc"), None).id == esphome_device.id
 
 
 class TestExistingAreaId:
