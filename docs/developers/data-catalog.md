@@ -634,8 +634,9 @@ Returns stored config for a device.
 ### `eppgrid/configure_device`
 
 Sets `name_by_user` / `area_id` on the device's HA registry entry (when
-provided). When `name` is set and `recreate_entity_ids` is true, the device's
-entity IDs are regenerated from the new name's slug. Admin only.
+provided). An `area_id` naming an area that no longer exists is ignored, so the
+name is still applied. When `name` is set and `recreate_entity_ids` is true, the
+device's entity IDs are regenerated from the new name's slug. Admin only.
 
 **Request:**
 `{ "type": "eppgrid/configure_device", "mac": str, "name"?: str, "area_id"?: str, "recreate_entity_ids"?: bool }`
@@ -1434,7 +1435,7 @@ definitions:
     {
         "id": str,  # UUID hex, server-assigned
         "name": str,  # 1-128 chars
-        "area_id": str | None,  # HA area applied to the group's device
+        "area_id": str | None,  # HA area applied to the group's device (skipped once deleted)
         "sources": [str, ...],  # 1-8 member MACs (uppercase)
         "zone_groups": [
             {

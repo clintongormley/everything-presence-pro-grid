@@ -22,6 +22,7 @@ from .const import REST_OF_ROOM_NAME
 from .device_groups._aggregator import Aggregator
 from .device_groups._projection import resolve_name_collisions
 from .dr_compat import device_by_identifier
+from .dr_compat import existing_area_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -180,7 +181,7 @@ class _PlatformProxy:
             dev = device_by_identifier(dr_, (DOMAIN, f"device_group:{g['id']}"), self._entry_id)
             if dev is None:
                 continue
-            target = g.get("area_id")
+            target = existing_area_id(self._hass, g.get("area_id"))
             if force:
                 if dev.area_id != target:
                     dr_.async_update_device(dev.id, area_id=target)

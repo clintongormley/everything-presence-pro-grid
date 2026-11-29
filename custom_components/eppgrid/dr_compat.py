@@ -17,6 +17,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.device_registry import DeviceRegistry
@@ -146,3 +148,16 @@ def with_related_devices(registry: DeviceRegistry, device_ids: Iterable[str]) ->
         for device_id in tuple(found):
             found.update(child.id for child in children_of(registry, device_id))
     return found
+
+
+def existing_area_id(hass: HomeAssistant, area_id: str | None) -> str | None:
+    """Return ``area_id`` if that area exists, else ``None``.
+
+    HA 2026.12 raises when a device is put in an area that does not exist, and a
+    stored area id goes stale when the user deletes the area. Older HA accepted
+    the id and showed the device in no area, which is what ``None`` gives on
+    every version.
+    """
+    if area_id is None or ar.async_get(hass).async_get_area(area_id) is None:
+        return None
+    return area_id

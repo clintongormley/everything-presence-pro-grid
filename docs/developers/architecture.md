@@ -72,7 +72,7 @@ everything-presence-pro-grid/
 │   ├── diagnostics.py           # HA diagnostics dump (entry + per-device snapshots, MAC/host redacted)
 │   ├── repairs.py               # Repairs flow: triggers OTA from firmware_behind_<mac>, polls version sensor
 │   ├── zone_name_translations.py # Zone entity name translation via entity_registry
-│   ├── dr_compat.py             # Device-registry lookup shims: entry-scoped (HA 2026.8+), config-entry-for-domain (HA 2026.9+), split (HA 2026.8+) and child devices (HA 2026.9+), all with 2025.2 fallback
+│   ├── dr_compat.py             # Device-registry lookup shims: entry-scoped (HA 2026.8+), config-entry-for-domain (HA 2026.9+), split (HA 2026.8+) and child devices (HA 2026.9+), all with 2025.2 fallback; existing-area check (HA 2026.12)
 │   ├── strings.json             # HA UI strings (config flow)
 │   ├── translations/            # HA-managed locale translations
 │   ├── brand/                   # Brand assets (icons)
@@ -537,7 +537,9 @@ devices' existing ESPHome presence/zone entities:
     `async_setup_entry`. A `_PlatformProxy.sync_all()` reconciles live entities
     to the current group definitions (presence / zone-group / zone-passthrough
     entity classes), wiring each to its aggregator output key, and applies each
-    group's `area_id` to the HA device registry.
+    group's `area_id` to the HA device registry. A stored `area_id` whose area
+    the user has since deleted counts as no area, because HA 2026.12 refuses to
+    put a device in an area that does not exist.
 - **WS API (`websocket_api/_device_groups.py`)** — admin-only list / create /
     update / delete / subscribe commands. See data-catalog.md for the message
     schemas. Note the wire param is `group_id` (not `id`) because HA reserves

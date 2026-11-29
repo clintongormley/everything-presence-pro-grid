@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 from unittest.mock import patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF
 from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant
@@ -509,6 +510,94 @@ async def test_late_created_group_device_gets_configured_area(
     dev = get_device_by_identifier(dr_, (DOMAIN, f"device_group:{group['id']}"))
     assert dev is not None
     assert dev.area_id == area.id
+
+
+@pytest.fixture
+async def group_whose_area_was_deleted(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    enable_custom_integrations,
+) -> dict:
+    """A device group whose stored area the user has since deleted in HA.
+
+    Deleting an area clears it from the group's device, but the group keeps the
+    old area id. HA 2026.12 refuses to put a device in an area that does not
+    exist, so every later write of that stored id must be skipped.
+    """
+    area = ar.async_get(hass).async_create("Bedroom")
+    a = register_esphome_source(hass, "AA:BB:CC:DD:EE:FF", "occupancy")
+    hass.states.async_set(a.entity_id, STATE_OFF)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    manager = hass.data[DOMAIN]
+    group = await manager.device_groups.async_create(
+        name="Bedroom Presence", sources=["AA:BB:CC:DD:EE:FF"], area_id=area.id
+    )
+    await hass.async_block_till_done()
+
+    ar.async_get(hass).async_delete(area.id)
+    await hass.async_block_till_done()
+    dev = get_device_by_identifier(dr.async_get(hass), (DOMAIN, f"device_group:{group['id']}"))
+    assert dev is not None and dev.area_id is None
+    assert manager.device_groups.get_group(group["id"])["area_id"] == area.id
+    return {"group": group, "source": a.entity_id, "manager": manager}
+
+
+async def test_updating_group_with_deleted_area_succeeds(
+    hass: HomeAssistant,
+    group_whose_area_was_deleted: dict,
+) -> None:
+    group = group_whose_area_was_deleted["group"]
+    manager = group_whose_area_was_deleted["manager"]
+
+    await manager.device_groups.async_update(
+        id=group["id"],
+        name="Renamed",
+        sources=group["sources"],
+        area_id=group["area_id"],
+        zone_groups=[],
+    )
+    await hass.async_block_till_done()
+
+    dev = get_device_by_identifier(dr.async_get(hass), (DOMAIN, f"device_group:{group['id']}"))
+    assert dev is not None
+    assert dev.area_id is None
+
+
+async def test_reload_with_deleted_group_area_still_creates_entities(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    group_whose_area_was_deleted: dict,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    group = group_whose_area_was_deleted["group"]
+
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert "not found" not in caplog.text
+
+    uid = f"eppgrid_device_group_{group['id']}_occupancy"
+    entity_id = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, uid)
+    assert entity_id is not None
+    assert hass.states.get(entity_id) is not None
+
+
+async def test_presence_change_with_deleted_group_area_logs_no_error(
+    hass: HomeAssistant,
+    group_whose_area_was_deleted: dict,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    group = group_whose_area_was_deleted["group"]
+
+    hass.states.async_set(group_whose_area_was_deleted["source"], STATE_ON)
+    await hass.async_block_till_done()
+
+    assert "not found" not in caplog.text
+    uid = f"eppgrid_device_group_{group['id']}_occupancy"
+    entity_id = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, uid)
+    assert hass.states.get(entity_id).state == STATE_ON
 
 
 async def test_passthrough_zone_entity_uses_configured_zone_name(
