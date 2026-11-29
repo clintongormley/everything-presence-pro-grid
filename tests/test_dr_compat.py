@@ -1,4 +1,4 @@
-"""Unit tests for the device-registry compat shim (`dr_compat`).
+"""Unit tests for the device- and area-registry compat shim (`dr_compat`).
 
 The entry-scoped registry lookups ``async_get_device_by_identifier`` /
 ``async_get_device_by_connection`` only exist in HA 2026.8+. eppgrid still
@@ -7,10 +7,9 @@ new API and fall back to the pre-2026.8 ``async_get_device(identifiers=…/
 connections=…)`` lookup, which was globally unique before per-config-entry
 uniqueness landed.
 
-These tests pin the version dispatch directly with fake registries — one that
-exposes the new methods (HA 2026.8+) and one that does not (HA 2025.2) — because
-the installed HA under test lacks the new API, so a real-registry test could only
-exercise the fallback branch.
+Fake registries — one that exposes the new methods (HA 2026.8+) and one that
+does not (HA 2025.2) — pin that version choice, so both branches run on any
+installed HA. The real-registry tests check behaviour on the installed HA.
 """
 
 from __future__ import annotations
@@ -18,11 +17,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import homeassistant.helpers.device_registry as ha_dr
+import pytest
+from homeassistant.helpers import area_registry as ar
 
 from custom_components.eppgrid.dr_compat import all_devices
 from custom_components.eppgrid.dr_compat import config_entry_id_for_domain
 from custom_components.eppgrid.dr_compat import device_by_connection
 from custom_components.eppgrid.dr_compat import device_by_identifier
+from custom_components.eppgrid.dr_compat import existing_area_id
 from custom_components.eppgrid.dr_compat import with_related_devices
 from tests.ha_harness import MockConfigEntry
 
@@ -351,19 +353,51 @@ class TestWithRelatedDevices:
         assert with_related_devices(_CompositeRegistry({}), []) == set()
 
 
-async def test_lookups_without_entry_id_log_no_deprecation(hass, caplog) -> None:
-    """On a real registry, a lookup with no config entry to scope by finds the
-    device without HA reporting a deprecated call from eppgrid."""
-    entry = MockConfigEntry(domain="esphome")
-    entry.add_to_hass(hass)
-    reg = ha_dr.async_get(hass)
-    device = reg.async_get_or_create(
-        config_entry_id=entry.entry_id,
-        connections={_CONNECTION},
-        identifiers={("esphome", "abc")},
-    )
+class TestRealRegistry:
+    async def test_lookups_without_entry_id_log_no_deprecation(self, hass, caplog) -> None:
+        """On a real registry, a lookup with no config entry to scope by finds the
+        device without HA reporting a deprecated call from eppgrid."""
+        entry = MockConfigEntry(domain="esphome")
+        entry.add_to_hass(hass)
+        reg = ha_dr.async_get(hass)
+        device = reg.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            connections={_CONNECTION},
+            identifiers={("esphome", "abc")},
+        )
 
-    assert device_by_connection(reg, _CONNECTION, None).id == device.id
-    assert device_by_identifier(reg, ("esphome", "abc"), None).id == device.id
-    assert device_by_connection(reg, ("mac", "00:00:00:00:00:00"), None) is None
-    assert "deprecated" not in caplog.text
+        assert device_by_connection(reg, _CONNECTION, None).id == device.id
+        assert device_by_identifier(reg, ("esphome", "abc"), None).id == device.id
+        assert device_by_connection(reg, ("mac", "00:00:00:00:00:00"), None) is None
+        assert "deprecated" not in caplog.text
+
+    async def test_shared_identifier_prefers_the_identifiers_own_domain(self, hass) -> None:
+        """When two config entries share an identifier, HA's own lookup picks the
+        device whose entry belongs to the identifier's domain, not the first one
+        registered."""
+        mqtt_entry = MockConfigEntry(domain="mqtt")
+        mqtt_entry.add_to_hass(hass)
+        esphome_entry = MockConfigEntry(domain="esphome")
+        esphome_entry.add_to_hass(hass)
+        reg = ha_dr.async_get(hass)
+        mqtt_device = reg.async_get_or_create(config_entry_id=mqtt_entry.entry_id, identifiers={("esphome", "abc")})
+        esphome_device = reg.async_get_or_create(
+            config_entry_id=esphome_entry.entry_id, identifiers={("esphome", "abc")}
+        )
+        if esphome_device.id == mqtt_device.id:
+            pytest.skip("identifiers are unique across config entries on this HA, so both entries share one device")
+
+        assert device_by_identifier(reg, ("esphome", "abc"), None).id == esphome_device.id
+
+
+class TestExistingAreaId:
+    async def test_none_stays_none(self, hass) -> None:
+        assert existing_area_id(hass, None) is None
+
+    async def test_unknown_area_gives_none(self, hass) -> None:
+        assert existing_area_id(hass, "no_such_area") is None
+
+    async def test_existing_area_comes_back_unchanged(self, hass) -> None:
+        area = ar.async_get(hass).async_create("Office")
+
+        assert existing_area_id(hass, area.id) == area.id

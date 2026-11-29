@@ -1,4 +1,4 @@
-"""Device-registry lookup shims that span HA 2025.2 → 2026.8+.
+"""Device- and area-registry shims that span HA 2025.2 → 2026.12.
 
 HA 2026.8 made device identifiers and connections unique *per config entry* and
 added the entry-scoped lookups ``async_get_device_by_identifier`` /
@@ -10,6 +10,9 @@ feature-detect the entry-scoped API and fall back to the bare lookup on older HA
 
 Feature detection is by ``hasattr`` on the registry — the HA-idiomatic
 capability check — rather than a version string, so it survives backports.
+
+``existing_area_id`` guards area writes, because HA 2026.12 rejects an area id
+that does not exist.
 """
 
 from __future__ import annotations
@@ -24,16 +27,30 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.device_registry import DeviceRegistry
 
 
-def _first_device(registry: DeviceRegistry, **lookup: Any) -> DeviceEntry | None:
-    """Return the first device matching ``lookup`` in any config entry.
+def _first_device(
+    registry: DeviceRegistry,
+    *,
+    identifiers: set[tuple[str, str]] | None = None,
+    connections: set[tuple[str, str]] | None = None,
+) -> DeviceEntry | None:
+    """Return one device matching the lookup in any config entry.
 
     Uses ``async_get_devices`` where it exists (HA 2026.8+), because HA reports
-    the bare ``async_get_device`` as deprecated from 2026.9.
+    the bare ``async_get_device`` as deprecated from 2026.9. Like that call, it
+    prefers a device whose config entry belongs to an identifier's domain, then
+    takes the first match.
     """
     get_all = getattr(registry, "async_get_devices", None)
-    if get_all is not None:
-        return next(iter(get_all(**lookup)), None)
-    return registry.async_get_device(**lookup)
+    if get_all is None:
+        return registry.async_get_device(identifiers=identifiers, connections=connections)
+    matches = get_all(identifiers=identifiers, connections=connections)
+    if len(matches) > 1 and identifiers:
+        domains = {domain for domain, _ in identifiers}
+        for device in matches:
+            entry = registry.hass.config_entries.async_get_entry(device.config_entry_id)
+            if entry is not None and entry.domain in domains:
+                return device
+    return next(iter(matches), None)
 
 
 def device_by_identifier(
@@ -44,8 +61,9 @@ def device_by_identifier(
     """Look up a device by a single identifier, scoped to its owning config entry.
 
     On HA 2026.8+ this uses the unambiguous entry-scoped lookup, or searches
-    every entry when ``config_entry_id`` is unknown; on older HA it falls back to
-    the bare identifier lookup, which was globally unique pre-2026.8.
+    every entry when ``config_entry_id`` is unknown, preferring a device owned by
+    the identifier's domain as HA does; on older HA it falls back to the bare
+    identifier lookup, which was globally unique pre-2026.8.
     """
     if config_entry_id and hasattr(registry, "async_get_device_by_identifier"):
         return registry.async_get_device_by_identifier(identifier, config_entry_id)
