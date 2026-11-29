@@ -39,7 +39,7 @@ class DeviceGroupManager:
         self._unsub_area_registry: Callable[[], None] | None = None
 
     async def async_start(self) -> None:
-        """Initialize state from the store — spawn an aggregator per group."""
+        """Clear stored areas that no longer exist, then spawn an aggregator per group."""
         self._unsub_area_registry = self._hass.bus.async_listen(
             ar.EVENT_AREA_REGISTRY_UPDATED, self._on_area_registry_updated
         )
