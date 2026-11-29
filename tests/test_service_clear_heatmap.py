@@ -159,13 +159,14 @@ async def test_area_target_resolved(hass, config_entry):
         identifiers={("esphome", "area_target_device")},
         name="Office",
     )
-    dev_reg.async_update_device(device.id, area_id="bedroom")
+    area = ar.async_get(hass).async_create("Bedroom")
+    dev_reg.async_update_device(device.id, area_id=area.id)
 
     session = _session()
     mgr.mac_for_device_id = MagicMock(side_effect=lambda did: "AA" if did == device.id else None)
     mgr.get_session = MagicMock(return_value=session)
 
-    await hass.services.async_call(DOMAIN, "clear_heatmap", {"area_id": ["bedroom"]}, blocking=True)
+    await hass.services.async_call(DOMAIN, "clear_heatmap", {"area_id": [area.id]}, blocking=True)
 
     session.async_clear_heatmap.assert_awaited_once_with()
 
@@ -180,13 +181,14 @@ async def test_label_target_resolved(hass, config_entry):
         identifiers={("esphome", "label_target_device")},
         name="Kitchen",
     )
-    dev_reg.async_update_device(device.id, labels={"presence"})
+    label = lr.async_get(hass).async_create("Presence")
+    dev_reg.async_update_device(device.id, labels={label.label_id})
 
     session = _session()
     mgr.mac_for_device_id = MagicMock(side_effect=lambda did: "AA" if did == device.id else None)
     mgr.get_session = MagicMock(return_value=session)
 
-    await hass.services.async_call(DOMAIN, "clear_heatmap", {"label_id": ["presence"]}, blocking=True)
+    await hass.services.async_call(DOMAIN, "clear_heatmap", {"label_id": [label.label_id]}, blocking=True)
 
     session.async_clear_heatmap.assert_awaited_once_with()
 
@@ -242,13 +244,14 @@ async def test_area_target_resolved_via_entity(hass, config_entry):
         # HA 2026.10+ only lets an entity with a name of its own have its own area.
         original_name="Occupancy",
     )
-    ent_reg.async_update_entity(entity.entity_id, area_id="attic")
+    area = ar.async_get(hass).async_create("Attic")
+    ent_reg.async_update_entity(entity.entity_id, area_id=area.id)
 
     session = _session()
     mgr.mac_for_device_id = MagicMock(side_effect=lambda did: "AA" if did == device.id else None)
     mgr.get_session = MagicMock(return_value=session)
 
-    await hass.services.async_call(DOMAIN, "clear_heatmap", {"area_id": ["attic"]}, blocking=True)
+    await hass.services.async_call(DOMAIN, "clear_heatmap", {"area_id": [area.id]}, blocking=True)
 
     session.async_clear_heatmap.assert_awaited_once_with()
 
@@ -273,13 +276,14 @@ async def test_label_target_resolved_via_entity(hass, config_entry):
         device_id=device.id,
         suggested_object_id="garage_occupancy",
     )
-    ent_reg.async_update_entity(entity.entity_id, labels={"security"})
+    label = lr.async_get(hass).async_create("Security")
+    ent_reg.async_update_entity(entity.entity_id, labels={label.label_id})
 
     session = _session()
     mgr.mac_for_device_id = MagicMock(side_effect=lambda did: "AA" if did == device.id else None)
     mgr.get_session = MagicMock(return_value=session)
 
-    await hass.services.async_call(DOMAIN, "clear_heatmap", {"label_id": ["security"]}, blocking=True)
+    await hass.services.async_call(DOMAIN, "clear_heatmap", {"label_id": [label.label_id]}, blocking=True)
 
     session.async_clear_heatmap.assert_awaited_once_with()
 
