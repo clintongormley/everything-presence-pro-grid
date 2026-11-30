@@ -104,6 +104,10 @@ during development you usually only want the relevant one.
 pytest tests/ -x -q --cov=custom_components/eppgrid --cov-fail-under=90
 ```
 
+Run it with the `.venv` active (`source .venv/bin/activate`, or the main
+checkout's `.venv` from a worktree), or call `.venv/bin/python -m pytest …`
+directly.
+
 - Covers the integration's Python code (device manager, storage, WebSocket API,
     flasher, diagnostics, config flow).
 - **Coverage floor: 90%.** The hook fails the push if coverage drops below.
@@ -200,6 +204,13 @@ In order, on every `git push`:
     edits, fails if `strings.json` wasn't also updated.
 1. **Translations check** — `strings.json` ↔ `translations/en.json` must be
     identical (copy one to the other if you change strings).
+1. **Python environment** — picks the Python for the three Python steps below:
+    the checkout's own `.venv` from [Clone and set up](#clone-and-set-up), else
+    the main checkout's (a worktree without its own `.venv` uses that one),
+    else the first `python3` on your `PATH` when no `.venv` exists. If the
+    chosen Python can't import `aioesphomeapi`, this step fails, without trying
+    the next one, and the format, lint and test steps are skipped. See
+    `scripts/hook-python.sh`.
 1. **Python format** — `ruff format --check`.
 1. **Python lint** — `ruff check`.
 1. **Python tests + coverage** — `pytest` with 90% floor.

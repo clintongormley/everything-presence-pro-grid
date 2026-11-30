@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fast pre-push check — run before `git push` to catch the common formatting /
 # lint failures that would otherwise kick in during the full pre-push hook
-# (which runs the same checks plus tests + coverage + C++ build, ~6 min total).
+# (which runs the same format/lint checks, though not mypy, plus tests +
+# coverage + C++ build, ~6 min total).
 #
 # Takes ~5 seconds. If this passes, the full hook's format/lint steps will too.
 #
@@ -13,20 +14,26 @@ set -e
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-printf '▶ ruff format\n'
-if ! ruff format --check custom_components/ tests/ firmware/ scripts/; then
-    printf '\n✗ Python formatting — run: ruff format custom_components/ tests/ firmware/ scripts/\n'
+if ! py="$(bash "$ROOT/scripts/hook-python.sh")"; then
+    printf '\n✗ Python environment — see message above\n'
+    exit 1
+fi
+printf 'using %s\n' "$py"
+
+printf '\n▶ ruff format\n'
+if ! "$py" -m ruff format --check custom_components/ tests/ firmware/ scripts/; then
+    printf '\n✗ Python formatting — run: %s -m ruff format custom_components/ tests/ firmware/ scripts/\n' "$py"
     exit 1
 fi
 
 printf '\n▶ ruff check\n'
-if ! ruff check custom_components/ tests/ firmware/ scripts/; then
-    printf '\n✗ Python lint — run: ruff check --fix custom_components/ tests/ firmware/ scripts/\n'
+if ! "$py" -m ruff check custom_components/ tests/ firmware/ scripts/; then
+    printf '\n✗ Python lint — run: %s -m ruff check --fix custom_components/ tests/ firmware/ scripts/\n' "$py"
     exit 1
 fi
 
 printf '\n▶ mypy\n'
-if ! mypy; then
+if ! "$py" -m mypy; then
     printf '\n✗ Python typecheck — see errors above\n'
     exit 1
 fi

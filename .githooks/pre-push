@@ -124,29 +124,41 @@ fi
 
 if [ -n "$py_changed" ]; then
 
+step "Python environment"
+if py="$(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; bash "$ROOT/scripts/hook-python.sh")"; then
+    printf '  using %s\n' "$py"
+else
+    py=""
+    fail "Python environment — see message above; format, lint and tests not run"
+fi
+
+if [ -n "$py" ]; then
+
 step "Python format check"
-if ruff format --check "$ROOT/custom_components/" "$ROOT/tests/" "$ROOT/firmware/" "$ROOT/scripts/" 2>&1; then
+if "$py" -m ruff format --check "$ROOT/custom_components/" "$ROOT/tests/" "$ROOT/firmware/" "$ROOT/scripts/" 2>&1; then
     pass "Python formatting"
 else
-    fail "Python formatting — run: ruff format custom_components/ tests/ firmware/ scripts/"
+    fail "Python formatting — run: $py -m ruff format custom_components/ tests/ firmware/ scripts/"
 fi
 
 step "Python lint"
-if ruff check "$ROOT/custom_components/" "$ROOT/tests/" "$ROOT/firmware/" "$ROOT/scripts/" 2>&1; then
+if "$py" -m ruff check "$ROOT/custom_components/" "$ROOT/tests/" "$ROOT/firmware/" "$ROOT/scripts/" 2>&1; then
     pass "Python lint"
 else
-    fail "Python lint — run: ruff check --fix custom_components/ tests/ firmware/ scripts/"
+    fail "Python lint — run: $py -m ruff check --fix custom_components/ tests/ firmware/ scripts/"
 fi
 
 step "Python tests + coverage"
 # Unset git env vars set by the hook context — otherwise subprocess git calls
 # inside tests inherit GIT_DIR and break when they try to operate on tmp_path
 # fixtures (relevant to tests/test_release_script.py).
-if (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; python -m pytest "$ROOT/tests/" -x -q --cov=custom_components/eppgrid --cov-fail-under=90 2>&1); then
+if (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; "$py" -m pytest "$ROOT/tests/" -x -q --cov=custom_components/eppgrid --cov-fail-under=90 2>&1); then
     pass "Python tests + coverage"
 else
     fail "Python tests + coverage"
 fi
+
+fi # python found
 
 fi # python changed
 
