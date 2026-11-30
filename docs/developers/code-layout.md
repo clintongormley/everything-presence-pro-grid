@@ -11,7 +11,7 @@ everything-presence-pro-grid/
 ├── docs/                        # This site
 ├── .githooks/pre-push           # Pre-push hook (required to be set up)
 ├── scripts/pre-push-fast.sh     # Lightweight pre-push gate (run manually)
-├── scripts/hook-python.sh       # Picks the Python the hook tests with
+├── scripts/hook-python.sh       # Picks the Python for the hook's Python checks
 ├── scripts/ci_ha_install.py     # Installs and checks the HA version for CI
 ├── tests/                       # Python tests
 ├── .github/workflows/           # CI

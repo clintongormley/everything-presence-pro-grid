@@ -1,6 +1,6 @@
-"""Tests for scripts/hook-python.sh — picks the Python the pre-push hook tests with.
+"""Tests for scripts/hook-python.sh — picks the Python the pre-push hook runs ruff and pytest with.
 
-The hook must not run the tests with whatever Python is first on PATH: on a
+The hook must not run its Python checks with whatever Python is first on PATH: on a
 machine with a shared Home Assistant environment there, that Python has no
 aioesphomeapi and the suite dies at conftest import.
 """
