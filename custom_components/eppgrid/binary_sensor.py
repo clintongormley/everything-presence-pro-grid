@@ -22,6 +22,7 @@ from .const import REST_OF_ROOM_NAME
 from .device_groups._aggregator import Aggregator
 from .device_groups._projection import resolve_name_collisions
 from .dr_compat import device_by_identifier
+from .dr_compat import existing_area_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -80,9 +81,10 @@ class _PlatformProxy:
         a group is deleted or a zone group is removed).
 
         `reconcile_area` writes each group's stored area_id to the HA device
-        registry; pass False for state-driven syncs (every presence change)
-        so we don't continuously overwrite an area the user set manually — area
-        only changes via group CRUD.
+        registry, unless that area no longer exists. It is True at platform
+        setup (every start and reload) and on group create/update/delete; pass
+        False for state-driven syncs (every presence change) so an area the user
+        set by hand is not overwritten on every motion event.
         """
         new_entities: list[BinarySensorEntity] = []
         for group in groups:
@@ -165,15 +167,18 @@ class _PlatformProxy:
     def _apply_area_assignments(self, groups: list[dict[str, Any]], *, force: bool) -> None:
         """Reconcile each group's HA device area to its stored area_id.
 
-        ``force`` (group CRUD): the stored area_id is authoritative — set it
-        unconditionally, including clearing to None when the user removes the
-        area.
+        ``force`` (platform setup and group CRUD): the stored area_id is
+        authoritative — set it, including clearing to None when the user removes
+        the area.
 
         not ``force`` (state-driven sync): only apply an *initial* area to a
         device that has none yet. This covers a device first created by a late
         state/registry sync (e.g. its source was enabled after the group was
         created) without overwriting an area the user set manually on every
         presence change.
+
+        In both modes a stored area that no longer exists is not applied: the
+        device keeps whatever area it is in now.
         """
         dr_ = dr.async_get(self._hass)
         for g in groups:
@@ -181,6 +186,8 @@ class _PlatformProxy:
             if dev is None:
                 continue
             target = g.get("area_id")
+            if target is not None and existing_area_id(self._hass, target) is None:
+                continue
             if force:
                 if dev.area_id != target:
                     dr_.async_update_device(dev.id, area_id=target)

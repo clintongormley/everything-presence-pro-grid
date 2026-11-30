@@ -1,15 +1,18 @@
-"""Device-registry lookup shims that span HA 2025.2 → 2026.8+.
+"""Device- and area-registry shims that span HA 2025.2 → 2026.12.
 
 HA 2026.8 made device identifiers and connections unique *per config entry* and
 added the entry-scoped lookups ``async_get_device_by_identifier`` /
 ``async_get_device_by_connection``, deprecating the bare
 ``async_get_device(identifiers=…/connections=…)`` (which can now match more than
-one device). eppgrid still supports HA 2025.2 (``hacs.json``), where the new
-methods don't exist, so these helpers feature-detect the entry-scoped API and
-fall back to the bare lookup on older HA.
+one device; HA reports a call to it from 2026.9). eppgrid still supports HA
+2025.2 (``hacs.json``), where the new methods don't exist, so these helpers
+feature-detect the entry-scoped API and fall back to the bare lookup on older HA.
 
 Feature detection is by ``hasattr`` on the registry — the HA-idiomatic
 capability check — rather than a version string, so it survives backports.
+
+``existing_area_id`` guards area writes, because HA 2026.12 rejects an area id
+that does not exist.
 """
 
 from __future__ import annotations
@@ -17,9 +20,27 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.device_registry import DeviceRegistry
+
+
+def _first_device(registry: DeviceRegistry, **lookup: Any) -> DeviceEntry | None:
+    """Return the first device matching ``lookup`` in any config entry.
+
+    Uses ``async_get_devices`` where it exists (HA 2026.8+), because HA reports
+    the bare ``async_get_device`` as deprecated from 2026.9. Takes the first
+    match. HA's deprecated call also prefers a device of the identifier's own
+    domain or of the calling integration, but eppgrid looks up only its own
+    identifiers, which no other integration registers, and MACs, which normally
+    only the ESPHome device carries.
+    """
+    get_all = getattr(registry, "async_get_devices", None)
+    if get_all is not None:
+        return next(iter(get_all(**lookup)), None)
+    return registry.async_get_device(**lookup)
 
 
 def device_by_identifier(
@@ -29,13 +50,15 @@ def device_by_identifier(
 ) -> DeviceEntry | None:
     """Look up a device by a single identifier, scoped to its owning config entry.
 
-    On HA 2026.8+ this uses the unambiguous entry-scoped lookup; on older HA (or
-    when ``config_entry_id`` is unknown) it falls back to the bare identifier
-    lookup, which was globally unique pre-2026.8.
+    On HA 2026.8+ this uses the unambiguous entry-scoped lookup, or takes the
+    first match from any entry when ``config_entry_id`` is unknown; on older HA
+    it falls back to the bare identifier lookup, which was globally unique
+    pre-2026.8. The first match is enough because eppgrid looks up only its own
+    ``device_group:`` identifiers, which no other integration registers.
     """
     if config_entry_id and hasattr(registry, "async_get_device_by_identifier"):
         return registry.async_get_device_by_identifier(identifier, config_entry_id)
-    return registry.async_get_device(identifiers={identifier})
+    return _first_device(registry, identifiers={identifier})
 
 
 def device_by_connection(
@@ -45,17 +68,18 @@ def device_by_connection(
 ) -> DeviceEntry | None:
     """Look up a device by a single connection, scoped to its owning config entry.
 
-    On HA 2026.8+ this uses the unambiguous entry-scoped lookup; on older HA (or
-    when ``config_entry_id`` is unknown — a transient pre-discovery window) it
-    falls back to the bare connection lookup. That fallback is safe because
-    eppgrid never registers a MAC-connection device of its own and the ESPHome
-    device is normally the sole registry entry for that MAC; it would only pick
-    the wrong device if some *other* integration claimed the identical MAC, which
-    the entry-scoped path (used once the id is known) rules out.
+    On HA 2026.8+ this uses the unambiguous entry-scoped lookup; when
+    ``config_entry_id`` is unknown (a transient pre-discovery window) it takes
+    the first device with that MAC from any entry, and on older HA it falls back
+    to the bare connection lookup. Searching every entry is safe because eppgrid
+    never registers a MAC-connection device of its own and the ESPHome device is
+    normally the sole registry entry for that MAC; it would only pick the wrong
+    device if some *other* integration claimed the identical MAC, which the
+    entry-scoped path (used once the id is known) rules out.
     """
     if config_entry_id and hasattr(registry, "async_get_device_by_connection"):
         return registry.async_get_device_by_connection(connection, config_entry_id)
-    return registry.async_get_device(connections={connection})
+    return _first_device(registry, connections={connection})
 
 
 def config_entry_id_for_domain(hass: Any, device: DeviceEntry, domain: str) -> str | None:
@@ -133,3 +157,15 @@ def with_related_devices(registry: DeviceRegistry, device_ids: Iterable[str]) ->
         for device_id in tuple(found):
             found.update(child.id for child in children_of(registry, device_id))
     return found
+
+
+def existing_area_id(hass: HomeAssistant, area_id: str | None) -> str | None:
+    """Return ``area_id`` if that area exists, else ``None``.
+
+    HA 2026.12 raises when a device is put in an area that does not exist, and
+    the panel can send an area deleted a moment before, so callers skip the area
+    write when this returns ``None``.
+    """
+    if area_id is None or ar.async_get(hass).async_get_area(area_id) is None:
+        return None
+    return area_id

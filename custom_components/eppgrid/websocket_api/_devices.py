@@ -25,6 +25,7 @@ from ..const import GRID_ROWS
 from ..const import STATIC_ON_DELAY_MAX
 from ..const import empty_zone_slots
 from ..device_manager._helpers import _esphome_object_id
+from ..dr_compat import existing_area_id
 from . import _LOGGER
 from . import CONFIGURATION_DICT_SCHEMA
 from . import ENTITY_ID_SCHEMA
@@ -214,7 +215,7 @@ async def websocket_configure_device(
     mac = msg["mac"]
     device = manager.devices[mac]
     name = msg.get("name")
-    area_id = msg.get("area_id")
+    area_id = existing_area_id(hass, msg.get("area_id"))
     # .get fallback (not msg["..."]) because unit tests call this handler
     # directly, bypassing the voluptuous schema that supplies the default.
     recreate_entity_ids = msg.get("recreate_entity_ids", False)

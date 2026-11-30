@@ -6816,6 +6816,38 @@ class TestConfigureDevice:
         mock_dm.fire_device_list_changed.assert_called()
         connection.send_result.assert_called_once_with(1)
 
+    async def test_configure_device_skips_an_area_that_no_longer_exists(
+        self, hass: HomeAssistant, config_entry: MockConfigEntry
+    ) -> None:
+        """The panel can send an area deleted since it loaded its area list.
+
+        HA 2026.12 refuses a device update naming an area that does not exist,
+        which would also drop the new name. The name is still applied and the
+        device keeps the area it had.
+        """
+        from homeassistant.helpers import area_registry as ar
+        from homeassistant.helpers import device_registry as dr
+
+        from custom_components.eppgrid.device_manager import ManagedDevice
+        from custom_components.eppgrid.websocket_api import websocket_configure_device
+
+        mock_dm = await setup_integration(hass, config_entry)
+        device = await self._make_device(hass)
+        office = ar.async_get(hass).async_create("Office")
+        dr.async_get(hass).async_update_device(device.id, area_id=office.id)
+        mac = "AA:BB:CC:DD:EE:FF"
+        mock_dm.devices[mac] = ManagedDevice(mac=mac, name="x", host="192.168.1.50", device_id=device.id)
+        mock_dm.store.devices = {}
+
+        connection = MagicMock()
+        msg = {"id": 4, "type": "eppgrid/configure_device", "mac": mac, "name": "Kitchen Sensor", "area_id": "gone"}
+        await call_async_handler(hass, websocket_configure_device, connection, msg)
+
+        updated = dr.async_get(hass).async_get(device.id)
+        assert updated.name_by_user == "Kitchen Sensor"
+        assert updated.area_id == office.id
+        connection.send_result.assert_called_once_with(4)
+
     async def test_configure_device_no_name_or_area_still_fires_event(
         self, hass: HomeAssistant, config_entry: MockConfigEntry
     ) -> None:
