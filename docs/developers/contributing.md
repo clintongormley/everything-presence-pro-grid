@@ -202,7 +202,11 @@ In order, on every `git push`:
     identical (copy one to the other if you change strings).
 1. **Python format** — `ruff format --check`.
 1. **Python lint** — `ruff check`.
-1. **Python tests + coverage** — `pytest` with 90% floor.
+1. **Python tests + coverage** — `pytest` with 90% floor. The tests run with
+    the `.venv` from [Clone and set up](#clone-and-set-up), not whichever
+    Python is first on your `PATH`: the checkout's own `.venv`, else the main
+    checkout's (a worktree shares it), else `python3`. The step fails if that
+    Python can't import `aioesphomeapi`. See `scripts/hook-python.sh`.
 1. **C++ build / tests / coverage** (only if firmware code changed) — CMake +
     CTest + `lcov` with 90% floor.
 1. **TypeScript format** — Biome.

@@ -142,7 +142,9 @@ step "Python tests + coverage"
 # Unset git env vars set by the hook context — otherwise subprocess git calls
 # inside tests inherit GIT_DIR and break when they try to operate on tmp_path
 # fixtures (relevant to tests/test_release_script.py).
-if (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; python -m pytest "$ROOT/tests/" -x -q --cov=custom_components/eppgrid --cov-fail-under=90 2>&1); then
+if (unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; py="$(bash "$ROOT/scripts/hook-python.sh")" \
+    && printf '  using %s\n' "$py" \
+    && "$py" -m pytest "$ROOT/tests/" -x -q --cov=custom_components/eppgrid --cov-fail-under=90 2>&1); then
     pass "Python tests + coverage"
 else
     fail "Python tests + coverage"
