@@ -1,10 +1,4 @@
-# Explicit esp32_ble declaration so the BLE controller is initialized at
-# boot. esp32_ble_tracker / bluetooth_proxy depend on it but apparently
-# don't pull it in strongly enough on the ESPHome version used by our
-# release-time GitHub Actions builds — without this, the tracker logs
-# "Cannot start scan while ESP32BLE is disabled" and BLE stays a no-op
-# regardless of switch state. The implicit pull-in worked in v0.97.0
-# only because esp32_improv (since removed in PR #149) brought it in.
+# Also auto-loaded by esp32_ble_tracker with this same default; declared to pin it.
 esp32_ble:
   enable_on_boot: true
 
@@ -31,8 +25,7 @@ bluetooth_proxy:
 #
 # What stays loaded even when off:
 #   - bluetooth_proxy component code
-#   - BLE controller stack (~10-15 KB) — initialized by ESPHome before
-#     any of our automations run.
+#   - BLE controller stack (~10-15 KB)
 #
 # Defaults ON for backwards compatibility on first flash; a deliberate
 # OFF persists across reboots.
@@ -45,7 +38,7 @@ bluetooth_proxy:
 # fires -> reboot -> NVS still OFF -> repeat (WiFi never associates, device
 # unreachable until NVS is erased). The reboot must be gated on the
 # `ble_scan_safe_to_reboot` global, which we set to true 30 s post-boot.
-# State-restoration on boot stops the scan but does NOT reboot; a real
+# State-restoration on boot keeps the scan off but does NOT reboot; a real
 # user-initiated toggle (after the 30 s settling delay) reboots cleanly.
 globals:
   - id: ble_scan_safe_to_reboot
