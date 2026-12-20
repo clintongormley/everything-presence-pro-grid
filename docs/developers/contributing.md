@@ -10,7 +10,8 @@ how to run the tests the pre-push hook enforces, and the PR process.
 - **Python 3.14.2+** — the setup command below installs the latest stable Home
     Assistant, which needs it. The integration's `requires-python` floor stays
     3.13 for the `2025.2.0` CI job.
-- **Node.js** (LTS) and `npm` — for the frontend build and tests.
+- **Node.js 26** and `npm` — for the frontend build and tests. CI uses 26;
+    Vitest 5 also accepts 22.12+ and 24, but not 20.
 - **CMake** and a C++17 compiler — for the zone engine library tests (only
     needed if you touch firmware).
 - **ESPHome CLI** — for firmware compile, if you're building firmware locally.

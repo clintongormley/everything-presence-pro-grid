@@ -14,11 +14,7 @@
  */
 
 export type ViewMode =
-	| "live"
-	| "editor"
-	| "settings"
-	| "tutorial"
-	| "calibrate";
+	"live" | "editor" | "settings" | "tutorial" | "calibrate";
 export type SidebarTab = "zones" | "overlays" | "furniture";
 
 export interface ViewState {

@@ -23,14 +23,13 @@
 		"lit": "^3.1.0"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.5.4",
+		"@biomejs/biome": "^2.6.11",
 		"@rollup/plugin-commonjs": "^29.0.2",
 		"@rollup/plugin-json": "^6.1.0",
 		"@rollup/plugin-node-resolve": "^15.2.0",
 		"@rollup/plugin-terser": "^1.1.0",
 		"@rollup/plugin-typescript": "^11.1.0",
 		"@types/w3c-web-serial": "^1.0.8",
-		"@vitest/browser": "^5.1.2",
 		"@vitest/browser-playwright": "^5.1.2",
 		"@vitest/coverage-v8": "^5.1.2",
 		"esbuild": "^0.28.0",
