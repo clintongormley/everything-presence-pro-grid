@@ -16,6 +16,11 @@ firmware downloads, see the
 - You can change a sensor's ESPHome options again, including its Bluetooth
     scanning mode (#462). Before, Home Assistant reported "Unknown error
     occurred" and kept the old settings. No firmware update is needed.
+- The panel no longer flashes "Device is offline" when a tracked person leaves
+    while **XY position**, **Signal** or **Zone** is switched on under
+    **Settings → Entities → Target level** (#467). The integration also no
+    longer sends the device its settings again each time a target returns. No
+    firmware update is needed.
 - On Home Assistant 2026.12, renaming a sensor in the panel while choosing an
     area that has just been deleted keeps the new name instead of failing.
 - The Everything Presence Pro's Bluetooth proxy now scans after the device

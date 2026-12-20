@@ -5131,11 +5131,11 @@ class TestEventCallbacks:
     async def test_on_state_changed_value_to_unknown_marks_offline(
         self, hass: HomeAssistant, manager: DeviceManager
     ) -> None:
-        """value → unknown is treated as going offline.
+        """value → unknown counts as offline when no other entity is live.
 
-        ESPHome sensors transitioning to 'unknown' means the device has
-        stopped publishing readings. Subscribers should see the availability
-        flip so the UI reflects the true state.
+        Subscribers should see the availability flip so the UI reflects the
+        true state. See TestUnknownReadingOnAnOnlineDevice for the case where
+        the rest of the device is still reporting.
         """
         dev_reg = dr.async_get(hass)
         ent_reg = er.async_get(hass)
@@ -10202,6 +10202,123 @@ class TestStateStream:
         assert stream.closed is True
         assert seen == [True, False]
         assert closed == [True]
+
+
+class TestUnknownReadingOnAnOnlineDevice:
+    """An entity with no reading is not a device with no connection (#467).
+
+    The firmware publishes NaN for a target slot's x/y/signal/zone whenever the
+    slot is empty, which Home Assistant shows as `unknown`.
+    """
+
+    MAC = "AA:BB:CC:DD:EE:67"
+
+    @pytest.fixture
+    def online_device(self, hass: HomeAssistant, manager: DeviceManager):
+        """A device with a live session, and the manager listening to real state changes."""
+        esphome_entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.67"})
+        esphome_entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=esphome_entry.entry_id,
+            connections={("mac", self.MAC.lower())},
+            name="EPP Device",
+        )
+        ent_reg = er.async_get(hass)
+        entity_ids = {
+            name: ent_reg.async_get_or_create(
+                "sensor",
+                "esphome",
+                unique_id=f"{self.MAC}-sensor-{name}",
+                config_entry=esphome_entry,
+                device_id=device.id,
+            ).entity_id
+            for name in ("illuminance", "target_1_x")
+        }
+        hass.states.async_set(entity_ids["illuminance"], "120")
+        hass.states.async_set(entity_ids["target_1_x"], "1500")
+
+        manager.devices[self.MAC] = ManagedDevice(
+            mac=self.MAC, name="EPP", host="192.168.1.67", device_id=device.id, available=True
+        )
+        manager._pushing.add(self.MAC)
+
+        conn = MagicMock()
+        conn.mac = self.MAC
+        conn.connected = True
+        conn.entities = []
+        conn.subscribe_states = AsyncMock()
+
+        async def _disconnect() -> None:
+            conn.connected = False
+            manager._on_session_lost(conn)
+
+        conn.async_disconnect = AsyncMock(side_effect=_disconnect)
+        manager._active_connections[self.MAC] = conn
+
+        unsub = hass.bus.async_listen("state_changed", manager._on_state_changed)
+        yield entity_ids, conn
+        unsub()
+
+    async def test_losing_a_target_keeps_the_panel_stream_online(self, hass, manager, online_device):
+        entity_ids, conn = online_device
+        seen: list[bool] = []
+        manager.request_pipeline_push = MagicMock()
+        with patch.object(manager, "async_open_session", AsyncMock(return_value=conn)):
+            unsub = await manager.async_add_state_stream(
+                self.MAC,
+                counter_attr="grid_target_subs",
+                make_on_state=lambda _mac, _conn: lambda _state: None,
+                on_availability=seen.append,
+            )
+            assert seen == [True]
+
+            hass.states.async_set(entity_ids["target_1_x"], "unknown")
+            await hass.async_block_till_done()
+
+            assert seen == [True]
+            conn.async_disconnect.assert_not_awaited()
+            assert manager.devices[self.MAC].available is True
+            unsub()
+
+    async def test_a_target_leaving_and_returning_does_not_push_config(self, hass, manager, online_device):
+        entity_ids, _conn = online_device
+        with patch.object(manager, "_push_config_to_device", AsyncMock(return_value=True)) as mock_push:
+            hass.states.async_set(entity_ids["target_1_x"], "unknown")
+            await hass.async_block_till_done()
+            hass.states.async_set(entity_ids["target_1_x"], "900")
+            await hass.async_block_till_done()
+
+        mock_push.assert_not_awaited()
+
+    async def test_empty_target_slot_on_reconnect_keeps_the_new_session(self, hass, manager, online_device):
+        """On reconnect an empty slot goes unavailable → unknown after other entities are back."""
+        entity_ids, old_conn = online_device
+        new_conn = MagicMock(mac=self.MAC, connected=True, async_disconnect=AsyncMock())
+        with patch.object(manager, "_push_config_to_device", AsyncMock(return_value=True)) as mock_push:
+            for entity_id in entity_ids.values():
+                hass.states.async_set(entity_id, STATE_UNAVAILABLE)
+            await hass.async_block_till_done()
+            old_conn.async_disconnect.assert_awaited_once()
+
+            hass.states.async_set(entity_ids["illuminance"], "120")
+            await hass.async_block_till_done()
+            manager._active_connections[self.MAC] = new_conn
+
+            hass.states.async_set(entity_ids["target_1_x"], "unknown")
+            await hass.async_block_till_done()
+
+        new_conn.async_disconnect.assert_not_awaited()
+        mock_push.assert_awaited_once()
+        assert manager.devices[self.MAC].available is True
+
+    async def test_first_unavailable_entity_still_means_offline(self, hass, manager, online_device):
+        """A dropped connection marks entities unavailable one by one; the first is enough."""
+        entity_ids, conn = online_device
+        hass.states.async_set(entity_ids["target_1_x"], STATE_UNAVAILABLE)
+        await hass.async_block_till_done()
+
+        conn.async_disconnect.assert_awaited_once()
+        assert manager.devices[self.MAC].available is False
 
 
 async def _settle(rounds: int = 20) -> None:

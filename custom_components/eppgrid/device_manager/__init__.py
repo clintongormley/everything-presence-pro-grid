@@ -122,10 +122,11 @@ _BUILD_FLAGS_CONNECT_TRANSIENT: tuple[type[BaseException], ...] = (
     APIConnectionError,
 )
 
-# States that count as "device offline" for the availability transition guard.
-# Treat 'unknown' like 'unavailable' — newly-added ESPHome entities can go
-# unknown → value without passing through unavailable, and that transition
-# still means the device just came online.
+# Entity states that carry no live reading, for the availability transition guard.
+# 'unknown' is included because newly-added ESPHome entities can go
+# unknown → value without passing through unavailable, and that can be the
+# device coming online. Going *to* 'unknown' marks the device offline only when
+# no other entity is live (see `_on_state_changed`).
 _OFFLINE_STATES: frozenset[str] = frozenset({STATE_UNAVAILABLE, STATE_UNKNOWN})
 # `read_firmware_version` treats unavailable, unknown, AND empty string as
 # 'no data'. Mirror that for the firmware-arrival guard in `_on_state_changed`;
@@ -1488,8 +1489,8 @@ class DeviceManager:
             if dev is None:
                 continue
             # Only push to devices that are actually online, per the shared
-            # `_is_device_available` definition: `unknown` counts as offline
-            # just like `unavailable` (devices with no entities yet count as
+            # `_is_device_available` definition: at least one entity is neither
+            # `unavailable` nor `unknown` (devices with no entities yet count as
             # "unknown = try to connect").
             entries = (
                 er.async_entries_for_device(ent_reg, dev.device_id, include_disabled_entities=True)
@@ -1672,6 +1673,13 @@ class DeviceManager:
                 # instead of unknown.
                 if mac in self._pushing:
                     self._spawn(self._on_device_available(mac))
+
+        # `unknown` while another entity is live only means this entity has no
+        # reading: the firmware publishes NaN for every empty target slot. With no
+        # live entity left it falls through and counts as offline. A dropped
+        # connection shows up as `unavailable`, always an immediate offline signal.
+        if new_state.state == STATE_UNKNOWN and self._is_device_available(mac):
+            return
 
         if new_state.state in _OFFLINE_STATES:
             # Device went offline — allow a fresh push when it comes back and
