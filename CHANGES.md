@@ -13,6 +13,9 @@ firmware downloads, see the
     now also removes it from any device group placed in it, as Home Assistant
     does for devices, so the group's device has no area until you choose a new
     one in the group editor.
+- You can change a sensor's ESPHome options again, including its Bluetooth
+    scanning mode (#462). Before, Home Assistant reported "Unknown error
+    occurred" and kept the old settings. No firmware update is needed.
 - On Home Assistant 2026.12, renaming a sensor in the panel while choosing an
     area that has just been deleted keeps the new name instead of failing.
 - Home Assistant no longer logs a warning that Everything Presence Grid looks up

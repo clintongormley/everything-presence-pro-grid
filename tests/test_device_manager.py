@@ -17,6 +17,7 @@ from aioesphomeapi import APIConnectionError
 from aioesphomeapi import LogLevel
 from aioesphomeapi import TextSensorInfo
 from aioesphomeapi import TextSensorState
+from homeassistant import config_entries
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.core import callback
@@ -2345,53 +2346,88 @@ class TestDeviceManager:
         hung._release_references.assert_called_once()
         assert manager._active_connections == {}
 
-    async def test_async_stop_clears_entry_update_unsubs_in_phase_one(
+    async def test_async_stop_ignores_entry_updates_while_draining(
         self, hass: HomeAssistant, manager: DeviceManager
     ) -> None:
-        """``_entry_update_unsubs`` must be cleared in Phase 1, BEFORE
-        the task drain. Otherwise the listeners stay live during Phase 1
-        and 2: a concurrent ``hass.config_entries.async_update_entry()``
-        could fire ``_on_esphome_entry_updated`` against a manager
-        that's already half-shut.
-
-        The matching invariant — that an in-flight ``async_discover``
-        can't re-register a freshly-cleared listener — is held by the
-        ``_stopping`` flag, verified separately by
-        ``test_async_stop_blocks_new_entry_listener_registration``.
-        """
-        events: list[str] = []
-        unsub_called = MagicMock(side_effect=lambda: events.append("unsub"))
-        manager._entry_update_unsubs["entry-1"] = unsub_called
-
-        async def discover_like_task() -> None:
-            # Suspend so the eager-start doesn't complete before
-            # async_stop runs Phase 1 sync code.
-            await asyncio.sleep(0)
-            events.append("task")
-
-        manager._spawn(discover_like_task())
-        await manager.async_stop()
-
-        # Phase 1 is synchronous and runs before the task drain — the
-        # unsub must fire before the task resumes from its sleep(0).
-        assert events == ["unsub", "task"], (
-            f"expected entry-update unsub to fire in Phase 1 before task drain (got {events!r})"
-        )
-        assert manager._entry_update_unsubs == {}
-
-    async def test_async_stop_blocks_new_entry_listener_registration(
-        self, hass: HomeAssistant, manager: DeviceManager
-    ) -> None:
-        """Once ``async_stop`` has begun, ``_ensure_esphome_entry_listener``
-        refuses to register new listeners — otherwise an in-flight
-        ``async_discover`` could re-attach a callback we just
-        unsubscribed in Phase 1, leaking it past stop.
-        """
+        """An ESPHome entry update that lands while async_stop drains its
+        tasks must not reach the half-shut manager."""
         entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.50"})
         entry.add_to_hass(hass)
-        manager._stopping = True
-        manager._ensure_esphome_entry_listener(entry.entry_id)
-        assert entry.entry_id not in manager._entry_update_unsubs
+        mac = "AA:BB:CC:DD:EE:FF"
+        await manager.async_start()
+        manager.devices[mac] = ManagedDevice(
+            mac=mac, name="EPP", host="192.168.1.50", esphome_config_entry_id=entry.entry_id
+        )
+
+        async def update_entry_during_drain() -> None:
+            # Suspend so the update happens in the drain, not before async_stop.
+            await asyncio.sleep(0)
+            assert manager._stopping
+            hass.config_entries.async_update_entry(entry, data={"host": "192.168.1.99"})
+
+        manager._spawn(update_entry_during_drain())
+        await manager.async_stop()
+        await hass.async_block_till_done()
+
+        assert entry.data["host"] == "192.168.1.99"
+        assert manager.devices[mac].host == "192.168.1.50"
+
+    async def test_discovery_in_flight_during_stop_leaves_nothing_listening(
+        self, hass: HomeAssistant, manager: DeviceManager
+    ) -> None:
+        """A discovery that finishes while async_stop drains must not leave the
+        manager reacting to the entry of the device it found."""
+        entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.50"}, title="EPP")
+        entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id,
+            connections={("mac", "aa:bb:cc:dd:ee:ff")},
+            name="EPP",
+            manufacturer="EverythingSmartTechnology",
+            model="Everything Presence Pro",
+        )
+        er.async_get(hass).async_get_or_create(
+            "sensor",
+            "esphome",
+            unique_id="AA:BB:CC:DD:EE:FF-sensor-firmware_version",
+            config_entry=entry,
+            device_id=device.id,
+        )
+        await hass.async_block_till_done()
+        with patch.object(manager, "async_discover", new_callable=AsyncMock):
+            await manager.async_start()
+
+        close_started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_close(_mac: str) -> None:
+            close_started.set()
+            await release.wait()
+
+        # Known under another entry with a live session, so discovery suspends
+        # closing that session before it records the new entry.
+        mac = "AA:BB:CC:DD:EE:FF"
+        manager.devices[mac] = ManagedDevice(
+            mac=mac, name="EPP", host="192.168.1.40", esphome_config_entry_id="old_entry", device_id=device.id
+        )
+        manager._active_connections[mac] = MagicMock(async_disconnect=AsyncMock())
+        with patch.object(manager, "async_close_session", side_effect=slow_close):
+            discovery = manager._spawn(manager.async_discover())
+            await asyncio.wait_for(close_started.wait(), timeout=1.0)
+            stop = asyncio.create_task(manager.async_stop())
+            await asyncio.sleep(0)
+            assert manager._stopping
+            assert not discovery.done()
+            release.set()
+            await asyncio.wait_for(stop, timeout=2.0)
+        await discovery
+        assert manager.devices[mac].esphome_config_entry_id == entry.entry_id
+        assert manager._state_track_unsub is None
+
+        hass.config_entries.async_update_entry(entry, data={"host": "192.168.1.99"})
+        await hass.async_block_till_done()
+
+        assert manager.devices[mac].host == "192.168.1.50"
 
     async def test_async_stop_post_cancel_drain_is_bounded(self, hass: HomeAssistant, manager: DeviceManager) -> None:
         """The post-cancel ``gather`` in ``async_stop._drain`` is wrapped
@@ -6621,34 +6657,32 @@ class TestEventCallbacks:
 
         assert device.id not in manager._device_id_to_mac
 
-    async def test_rediscovery_under_new_esphome_entry_swaps_listener(
+    async def test_rediscovery_under_new_esphome_entry_follows_new_entry(
         self, hass: HomeAssistant, manager: DeviceManager
     ) -> None:
         """When the same MAC is rediscovered under a different ESPHome config
-        entry (e.g. user removed and re-added the integration), the stale
-        entry-update listener for the old entry must be unsubscribed and a
-        new listener registered for the new entry. The stale APIClient
-        session must also be closed and the push guard cleared so the next
-        online transition pushes config on the new connection — otherwise
-        get_session() / _push_config_to_device() keep reusing a client
-        bound to the old host."""
+        entry (e.g. user removed and re-added the integration), host changes
+        on the new entry must update the device and ones on the old entry
+        must not. The stale APIClient session must also be closed and the
+        push guard cleared so the next online transition pushes config on the
+        new connection — otherwise get_session() / _push_config_to_device()
+        keep reusing a client bound to the old host."""
         mac = "AA:BB:CC:DD:EE:FF"
 
-        old_unsub = MagicMock()
-        new_unsub = MagicMock()
+        old_entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.50"}, title="EPP old")
+        old_entry.add_to_hass(hass)
 
-        # Pre-existing state: device known under entry "old_entry", with an
+        # Pre-existing state: device known under the old entry, with an
         # active session and the push guard set.
         manager.devices[mac] = ManagedDevice(
             mac=mac,
             name="EPP",
             host="192.168.1.50",
-            esphome_config_entry_id="old_entry",
+            esphome_config_entry_id=old_entry.entry_id,
             device_id="dev_old",
         )
         manager._device_id_to_mac["dev_old"] = mac
-        manager._entry_update_unsubs["old_entry"] = old_unsub
-        stale_session = MagicMock()
+        stale_session = MagicMock(async_disconnect=AsyncMock())
         manager._active_connections[mac] = stale_session
         manager._pushing.add(mac)
 
@@ -6672,27 +6706,67 @@ class TestEventCallbacks:
             device_id=new_device.id,
         )
 
-        # Patch add_update_listener to track new-entry subscribe.
-        with (
-            patch.object(new_entry, "add_update_listener", return_value=new_unsub),
-            patch.object(manager, "async_close_session", new_callable=AsyncMock) as mock_close,
-        ):
-            await manager.async_discover()
+        with patch.object(manager, "async_close_session", new_callable=AsyncMock) as mock_close:
+            await manager.async_start()
 
-        # Old listener was unsubscribed.
-        old_unsub.assert_called_once()
-        # New listener registered under the new entry id.
-        assert new_entry.entry_id in manager._entry_update_unsubs
-        assert manager._entry_update_unsubs[new_entry.entry_id] is new_unsub
-        # Old entry id no longer tracked.
-        assert "old_entry" not in manager._entry_update_unsubs
-        # Device tracking moved to the new entry / device id.
-        assert manager.devices[mac].esphome_config_entry_id == new_entry.entry_id
-        assert manager.devices[mac].device_id == new_device.id
-        # Stale session closed and push guard cleared so the new entry's
-        # connection lifecycle starts fresh.
+            # Device tracking moved to the new entry / device id.
+            assert manager.devices[mac].esphome_config_entry_id == new_entry.entry_id
+            assert manager.devices[mac].device_id == new_device.id
+            # Stale session closed and push guard cleared so the new entry's
+            # connection lifecycle starts fresh.
+            mock_close.assert_awaited_once_with(mac)
+            assert mac not in manager._pushing
+
+            hass.config_entries.async_update_entry(old_entry, data={"host": "192.168.1.98"})
+            await hass.async_block_till_done()
+            assert manager.devices[mac].host == "192.168.1.51"
+
+            hass.config_entries.async_update_entry(new_entry, data={"host": "192.168.1.99"})
+            await hass.async_block_till_done()
+            assert manager.devices[mac].host == "192.168.1.99"
+
+        await manager.async_stop()
+
+    async def test_new_entry_host_change_while_closing_old_session_is_not_missed(
+        self, hass: HomeAssistant, manager: DeviceManager
+    ) -> None:
+        """A host change on the new ESPHome entry must be kept even when it
+        lands while rediscovery is still closing the old entry's session."""
+        mac = "AA:BB:CC:DD:EE:FF"
+        manager.devices[mac] = ManagedDevice(
+            mac=mac, name="EPP", host="192.168.1.50", esphome_config_entry_id="old_entry", device_id="dev_old"
+        )
+        manager._active_connections[mac] = MagicMock(async_disconnect=AsyncMock())
+
+        new_entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.51"}, title="EPP")
+        new_entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=new_entry.entry_id,
+            connections={("mac", mac.lower())},
+            name="EPP",
+            manufacturer="EverythingSmartTechnology",
+            model="Everything Presence Pro",
+        )
+        er.async_get(hass).async_get_or_create(
+            "sensor",
+            "esphome",
+            unique_id=f"{mac}-sensor-firmware_version",
+            config_entry=new_entry,
+            device_id=device.id,
+        )
+
+        async def change_host_during_close(_mac: str) -> None:
+            hass.config_entries.async_update_entry(new_entry, data={"host": "192.168.1.99"})
+
+        with patch.object(manager, "async_close_session", side_effect=change_host_during_close) as mock_close:
+            await manager.async_start()
+            await hass.async_block_till_done()
+
         mock_close.assert_awaited_once_with(mac)
-        assert mac not in manager._pushing
+        assert manager.devices[mac].esphome_config_entry_id == new_entry.entry_id
+        assert manager.devices[mac].host == "192.168.1.99"
+
+        await manager.async_stop()
 
     async def test_entity_create_re_runs_discovery_on_device_id_change(
         self, hass: HomeAssistant, manager: DeviceManager
@@ -7010,7 +7084,7 @@ class TestEventCallbacks:
             device_id=device.id,
         )
 
-        await manager.async_discover()
+        await manager.async_start()
         mac = "AA:BB:CC:DD:EE:FF"
         assert manager.devices[mac].host == "192.168.1.50"
 
@@ -7027,6 +7101,89 @@ class TestEventCallbacks:
         assert mac not in manager._active_connections
         stale_conn.async_disconnect.assert_awaited_once()
         assert mac not in manager._pushing
+
+        await manager.async_stop()
+
+    async def test_esphome_host_change_during_first_discovery_is_not_missed(
+        self, hass: HomeAssistant, manager: DeviceManager
+    ) -> None:
+        """A host change that lands while async_start is still discovering must
+        reach the device."""
+        entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.50"}, title="EPP Living Room")
+        entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id,
+            connections={("mac", "aa:bb:cc:dd:ee:ff")},
+            name="EPP Living Room",
+            manufacturer="EverythingSmartTechnology",
+            model="Everything Presence Pro",
+        )
+        er.async_get(hass).async_get_or_create(
+            "sensor",
+            "esphome",
+            unique_id="AA:BB:CC:DD:EE:FF-sensor-firmware_version",
+            config_entry=entry,
+            device_id=device.id,
+        )
+
+        async def change_host(_mac: str, _zone_slots: Any) -> None:
+            hass.config_entries.async_update_entry(entry, data={"host": "192.168.1.99"})
+
+        with patch.object(manager, "async_update_zone_entities", side_effect=change_host):
+            await manager.async_start()
+            await hass.async_block_till_done()
+
+        assert manager.devices["AA:BB:CC:DD:EE:FF"].host == "192.168.1.99"
+
+        await manager.async_stop()
+
+    async def test_esphome_options_can_be_saved_for_a_managed_device(
+        self, hass: HomeAssistant, manager: DeviceManager
+    ) -> None:
+        """Managing a device must not stop the user saving its ESPHome options.
+
+        Home Assistant refuses to save an ``OptionsFlowWithReload`` (which
+        ESPHome uses) for an entry that has update listeners.
+        """
+        # Home Assistant 2025.2, the oldest supported, has no OptionsFlowWithReload.
+        options_flow_base = getattr(config_entries, "OptionsFlowWithReload", config_entries.OptionsFlow)
+        new_options = {"bluetooth_scanning_mode": "active"}
+
+        class ESPHomeOptionsFlow(options_flow_base):
+            async def async_step_init(self, user_input: dict[str, Any] | None = None) -> Any:
+                return self.async_create_entry(title="", data=new_options)
+
+        esphome_entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.50"}, title="EPP Living Room")
+        esphome_entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=esphome_entry.entry_id,
+            connections={("mac", "aa:bb:cc:dd:ee:ff")},
+            name="EPP Living Room",
+            manufacturer="EverythingSmartTechnology",
+            model="Everything Presence Pro",
+        )
+        er.async_get(hass).async_get_or_create(
+            "sensor",
+            "esphome",
+            unique_id="AA:BB:CC:DD:EE:FF-sensor-firmware_version",
+            config_entry=esphome_entry,
+            device_id=device.id,
+        )
+        await manager.async_start()
+        assert manager.devices["AA:BB:CC:DD:EE:FF"].esphome_config_entry_id == esphome_entry.entry_id
+
+        esphome_flow_handler = MagicMock()
+        esphome_flow_handler.async_get_options_flow.return_value = ESPHomeOptionsFlow()
+        with (
+            # Stands in for loading the real ESPHome integration and its dependencies.
+            patch("homeassistant.config_entries._async_get_flow_handler", AsyncMock(return_value=esphome_flow_handler)),
+            patch.object(hass.config_entries, "async_schedule_reload"),
+        ):
+            await hass.config_entries.options.async_init(esphome_entry.entry_id)
+
+        assert esphome_entry.options == new_options
+
+        await manager.async_stop()
 
     async def test_esphome_entry_update_without_host_change_is_noop(
         self, hass: HomeAssistant, manager: DeviceManager
@@ -7058,7 +7215,7 @@ class TestEventCallbacks:
             device_id=device.id,
         )
 
-        await manager.async_discover()
+        await manager.async_start()
         mac = "AA:BB:CC:DD:EE:FF"
 
         live_conn = MagicMock()
@@ -7076,10 +7233,12 @@ class TestEventCallbacks:
         live_conn.async_disconnect.assert_not_awaited()
         assert mac in manager._pushing
 
-    async def test_device_removal_unsubs_esphome_entry_update_listener(
-        self, hass: HomeAssistant, manager: DeviceManager
+        await manager.async_stop()
+
+    async def test_esphome_entry_update_after_device_removal_is_ignored(
+        self, hass: HomeAssistant, manager: DeviceManager, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """Removing a device unsubscribes its ESPHome entry listener to avoid leaks."""
+        """Once a device is removed, updates to its ESPHome entry do nothing."""
         dev_reg = dr.async_get(hass)
         ent_reg = er.async_get(hass)
 
@@ -7106,18 +7265,46 @@ class TestEventCallbacks:
             device_id=device.id,
         )
 
-        await manager.async_discover()
+        await manager.async_start()
         mac = "AA:BB:CC:DD:EE:FF"
-        assert esphome_entry.entry_id in manager._entry_update_unsubs
+        assert manager.devices[mac].esphome_config_entry_id == esphome_entry.entry_id
 
         await manager._on_device_removed(mac)
 
-        assert esphome_entry.entry_id not in manager._entry_update_unsubs
+        with patch.object(manager, "_on_esphome_entry_updated", new_callable=AsyncMock) as mock_updated:
+            hass.config_entries.async_update_entry(esphome_entry, data={"host": "192.168.1.99"})
+            await hass.async_block_till_done()
 
-    async def test_async_stop_unsubs_esphome_entry_update_listener(
+        mock_updated.assert_not_called()
+        # The dispatcher logs a callback's exception instead of raising it.
+        assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+        await manager.async_stop()
+
+    async def test_unrelated_config_entry_update_starts_no_handler(
         self, hass: HomeAssistant, manager: DeviceManager
     ) -> None:
-        """async_stop tears down ESPHome entry update listeners."""
+        """Updates to a config entry no managed device uses are ignored."""
+        unrelated = MockConfigEntry(domain="esphome", data={"host": "192.168.1.60"})
+        unrelated.add_to_hass(hass)
+        await manager.async_start()
+        mac = "AA:BB:CC:DD:EE:FF"
+        manager.devices[mac] = ManagedDevice(
+            mac=mac, name="EPP", host="192.168.1.50", esphome_config_entry_id="managed_entry"
+        )
+
+        with patch.object(manager, "_on_esphome_entry_updated", new_callable=AsyncMock) as mock_updated:
+            hass.config_entries.async_update_entry(unrelated, data={"host": "192.168.1.99"})
+            await hass.async_block_till_done()
+
+        mock_updated.assert_not_called()
+
+        await manager.async_stop()
+
+    async def test_esphome_entry_update_after_stop_is_ignored(
+        self, hass: HomeAssistant, manager: DeviceManager
+    ) -> None:
+        """After async_stop, ESPHome entry updates no longer reach the manager."""
         dev_reg = dr.async_get(hass)
         ent_reg = er.async_get(hass)
 
@@ -7144,7 +7331,7 @@ class TestEventCallbacks:
             device_id=device.id,
         )
 
-        await manager.async_discover()
+        await manager.async_start()
         mac = "AA:BB:CC:DD:EE:FF"
 
         await manager.async_stop()
@@ -7152,7 +7339,6 @@ class TestEventCallbacks:
         hass.config_entries.async_update_entry(esphome_entry, data={**esphome_entry.data, "host": "192.168.1.200"})
         await hass.async_block_till_done()
 
-        # Listener was unsubscribed — host in our cache stays at the old value.
         assert manager.devices[mac].host == "192.168.1.50"
 
     async def test_on_esphome_entry_updated_safe_under_concurrent_mutation(
@@ -7251,7 +7437,7 @@ class TestEventCallbacks:
             await release.wait()
 
         with patch.object(manager, "async_close_session", side_effect=slow_close):
-            handler_task = asyncio.create_task(manager._on_esphome_entry_updated(hass, entry))
+            handler_task = asyncio.create_task(manager._on_esphome_entry_updated(entry))
             await asyncio.wait_for(close_started.wait(), timeout=1.0)
 
             # Load-bearing assertion: by the time the handler is awaiting
@@ -7844,10 +8030,10 @@ class TestSessionLifecycle:
         with patch.object(manager, "async_discover", new_callable=AsyncMock):
             await manager.async_start()
 
-        # Two bus listeners: entity_registry_updated and device_registry_updated.
+        # Config-entry changes, entity_registry_updated and device_registry_updated.
         # The state-change tracker is targeted (async_track_state_change_event)
         # and lives on _state_track_unsub, not _unsub_listeners.
-        assert len(manager._unsub_listeners) == 2
+        assert len(manager._unsub_listeners) == 3
 
         # Cleanup
         await manager.async_stop()
