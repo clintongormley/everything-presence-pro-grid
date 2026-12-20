@@ -16,9 +16,8 @@ hook isn't exposed as a runtime automation action), but with no scan
 results flowing in, the proxy is effectively idle.
 
 Disabling reboots the device so any in-flight bluetooth_proxy GATT-client
-connections drop cleanly; the on_boot reconciliation re-applies OFF state
-immediately on restart since template switches restore state but don't
-replay actions.
+connections drop cleanly. Template switches replay the action for their
+restored state on every boot, so OFF is re-applied on restart.
 
 Knock-on effect: the OTA-error hook in this same file unconditionally
 called `esp32_ble_tracker.start_scan` to restore scan after a failed OTA.
