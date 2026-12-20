@@ -17,6 +17,7 @@ from aioesphomeapi import APIConnectionError
 from aioesphomeapi import LogLevel
 from aioesphomeapi import TextSensorInfo
 from aioesphomeapi import TextSensorState
+from homeassistant import config_entries
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.core import callback
@@ -6672,9 +6673,9 @@ class TestEventCallbacks:
             device_id=new_device.id,
         )
 
-        # Patch add_update_listener to track new-entry subscribe.
+        # Patch the dispatcher to track new-entry subscribe.
         with (
-            patch.object(new_entry, "add_update_listener", return_value=new_unsub),
+            patch("custom_components.eppgrid.device_manager.async_dispatcher_connect", return_value=new_unsub),
             patch.object(manager, "async_close_session", new_callable=AsyncMock) as mock_close,
         ):
             await manager.async_discover()
@@ -7027,6 +7028,49 @@ class TestEventCallbacks:
         assert mac not in manager._active_connections
         stale_conn.async_disconnect.assert_awaited_once()
         assert mac not in manager._pushing
+
+    async def test_esphome_options_can_be_saved_for_a_managed_device(
+        self, hass: HomeAssistant, manager: DeviceManager
+    ) -> None:
+        """Managing a device must not stop the user saving its ESPHome options.
+
+        Home Assistant refuses to save an ``OptionsFlowWithReload`` (which
+        ESPHome uses) for an entry that has update listeners.
+        """
+        # Home Assistant 2025.2, the oldest supported, has no OptionsFlowWithReload.
+        options_flow_base = getattr(config_entries, "OptionsFlowWithReload", config_entries.OptionsFlow)
+        new_options = {"bluetooth_scanning_mode": "active"}
+
+        class ESPHomeOptionsFlow(options_flow_base):
+            async def async_step_init(self, user_input: dict[str, Any] | None = None) -> Any:
+                return self.async_create_entry(title="", data=new_options)
+
+        esphome_entry = MockConfigEntry(domain="esphome", data={"host": "192.168.1.50"}, title="EPP Living Room")
+        esphome_entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=esphome_entry.entry_id,
+            connections={("mac", "aa:bb:cc:dd:ee:ff")},
+            name="EPP Living Room",
+            manufacturer="EverythingSmartTechnology",
+            model="Everything Presence Pro",
+        )
+        er.async_get(hass).async_get_or_create(
+            "sensor",
+            "esphome",
+            unique_id="AA:BB:CC:DD:EE:FF-sensor-firmware_version",
+            config_entry=esphome_entry,
+            device_id=device.id,
+        )
+        await manager.async_discover()
+        assert manager.devices["AA:BB:CC:DD:EE:FF"].esphome_config_entry_id == esphome_entry.entry_id
+
+        with (
+            patch.object(hass.config_entries.options, "async_create_flow", return_value=ESPHomeOptionsFlow()),
+            patch.object(hass.config_entries, "async_schedule_reload"),
+        ):
+            await hass.config_entries.options.async_init(esphome_entry.entry_id)
+
+        assert esphome_entry.options == new_options
 
     async def test_esphome_entry_update_without_host_change_is_noop(
         self, hass: HomeAssistant, manager: DeviceManager

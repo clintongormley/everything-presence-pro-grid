@@ -17,7 +17,9 @@ from typing import Any
 
 from aioesphomeapi import APIConnectionError
 from aioesphomeapi import LogLevel
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntryChange
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
@@ -28,6 +30,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.event import async_track_state_change_event
 
@@ -344,7 +347,7 @@ class DeviceManager:
         # device are silent so we don't spam every subscriber on every poll.
         self._connection_failed: set[str] = set()
         self._device_list_callbacks: list[DeviceListCallback] = []
-        # Unsub callables for ESPHome config-entry update listeners, keyed by entry_id
+        # Unsub callables for ESPHome config-entry change listeners, keyed by entry_id
         self._entry_update_unsubs: dict[str, Any] = {}
         # Tracks fire-and-forget tasks scheduled by event handlers so
         # async_stop can drain them. Tasks self-remove via add_done_callback
@@ -1727,7 +1730,12 @@ class DeviceManager:
 
     @callback
     def _ensure_esphome_entry_listener(self, entry_id: str | None) -> None:
-        """Register an ESPHome config-entry update listener once per entry."""
+        """Listen for changes to an ESPHome config entry, once per entry.
+
+        Never use ``entry.add_update_listener`` here: the entry belongs to
+        ESPHome, whose options flow is an ``OptionsFlowWithReload``, and Home
+        Assistant refuses to save that for an entry with update listeners.
+        """
         # Refuse to register during shutdown — async_stop already cleared
         # `_entry_update_unsubs` in Phase 1, and re-registering here would
         # leak the listener past stop.
@@ -1735,10 +1743,17 @@ class DeviceManager:
             return
         if entry_id is None or entry_id in self._entry_update_unsubs:
             return
-        entry = self._hass.config_entries.async_get_entry(entry_id)
-        if entry is None:
+        if self._hass.config_entries.async_get_entry(entry_id) is None:
             return
-        self._entry_update_unsubs[entry_id] = entry.add_update_listener(self._on_esphome_entry_updated)
+
+        @callback
+        def _on_entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+            if change is ConfigEntryChange.UPDATED and entry.entry_id == entry_id:
+                self._spawn(self._on_esphome_entry_updated(self._hass, entry))
+
+        self._entry_update_unsubs[entry_id] = async_dispatcher_connect(
+            self._hass, SIGNAL_CONFIG_ENTRY_CHANGED, _on_entry_changed
+        )
 
     async def _on_esphome_entry_updated(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Pick up IP changes from the ESPHome integration without an HA restart."""
