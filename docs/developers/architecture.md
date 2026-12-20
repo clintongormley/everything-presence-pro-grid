@@ -231,11 +231,14 @@ fastest way to distinguish OOM-driven reboots from network blips.
 **BLE Scan switch** (in `firmware/common/bluetooth-base.yaml`): runtime toggle
 for the `esp32_ble_tracker` scan, exposed as a config-category switch. Disabling
 reboots the device so any in-flight `bluetooth_proxy` GATT-client connections
-drop cleanly; an `esphome.on_boot` reconciliation re-applies the persisted OFF
-state immediately on restart (template switches restore state but don't replay
-actions). PR #149's OTA `on_error` hook checks the toggle before restarting
-scan, so a failed OTA can't silently override the user's preference. The BLE
-controller stack (~10-15 KB) stays loaded regardless.
+drop cleanly. On every boot the template switch replays the action for its
+restored state, before the BLE stack is up. No scan can start that early; the
+tracker starts one once the stack is up, but only if its continuous flag is set.
+OFF clears the flag (without rebooting again). ON must pass `continuous: true`,
+because `start_scan` clears the flag by default. PR #149's OTA `on_error` hook
+checks the toggle before restarting scan, so a failed OTA can't silently
+override the user's preference. The BLE controller stack (~10-15 KB) stays
+loaded regardless.
 
 **Pre-OTA reboot** (`DeviceManager.async_reboot_and_wait`): because that
 resident BLE stack plus heap fragmentation can leave a no-PSRAM ESP32 with too
