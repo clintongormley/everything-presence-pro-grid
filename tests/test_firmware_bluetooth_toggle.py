@@ -55,24 +55,9 @@ def _find_switch_by_id(switches: list, switch_id: str) -> dict | None:
 
 
 def test_esp32_ble_component_explicitly_declared() -> None:
-    """The esp32_ble component must be explicitly declared.
-
-    esp32_ble_tracker / bluetooth_proxy depend on esp32_ble, but on the
-    ESPHome version used by our release-time GitHub Actions builds the
-    implicit pull-in apparently isn't strong enough — without an explicit
-    declaration the controller stays "disabled" and the tracker logs
-    `Cannot start scan while ESP32BLE is disabled` for every start_scan
-    call, leaving BLE proxy as a complete no-op. Was masked in v0.97.0
-    because esp32_improv (removed in PR #149) brought esp32_ble in
-    transitively.
-    """
+    """The esp32_ble component must be explicitly declared and not left to auto-loading."""
     doc = _load_bluetooth_base()
-    assert "esp32_ble" in doc, (
-        "bluetooth-base.yaml must declare the `esp32_ble:` component "
-        "explicitly so the BLE controller initializes at boot. Without "
-        "this, the implicit pull-in via esp32_ble_tracker / bluetooth_proxy "
-        "doesn't fire on some ESPHome versions and BLE stays a no-op."
-    )
+    assert "esp32_ble" in doc, "bluetooth-base.yaml must declare the `esp32_ble:` component explicitly."
 
 
 def test_ble_scan_toggle_switch_is_present() -> None:
@@ -152,6 +137,8 @@ def test_disabling_ble_scan_reboots_to_drop_active_proxy_connections() -> None:
 
 def _start_scan_calls(node: Any) -> list[Any]:
     """Every `esp32_ble_tracker.start_scan` argument found anywhere in `node`."""
+    if node == "esp32_ble_tracker.start_scan":  # ESPHome also accepts a bare action name
+        return [None]
     if isinstance(node, dict):
         found = [v for k, v in node.items() if k == "esp32_ble_tracker.start_scan"]
         return found + [call for v in node.values() for call in _start_scan_calls(v)]
@@ -250,7 +237,7 @@ def test_turn_off_action_gates_reboot_to_avoid_bootloop() -> None:
 
     The fix is to gate the reboot on a "boot has settled" condition (a
     global flag set after a delay in on_boot) so state-restoration on
-    boot stops the scan but does NOT reboot, while a real user-initiated
+    boot keeps the scan off but does NOT reboot, while a real user-initiated
     toggle (after boot is settled) still reboots cleanly. Walk the action
     structure to verify the reboot is *actually inside* the if block —
     a string match on `"if:"` would be fooled by an unrelated `if:`
@@ -326,9 +313,7 @@ def test_on_boot_reconciliation_block_no_longer_needed() -> None:
     on_boot_serialized = yaml.dump(esphome_block.get("on_boot", []))
     assert "esp32_ble_tracker.stop_scan" not in on_boot_serialized and "switch.is_on" not in on_boot_serialized, (
         "on_boot must NOT call stop_scan or check switch.is_on directly — "
-        "that's the reconciliation pattern that caused the early-boot "
-        "bricking issue. turn_off_action handles state restoration "
-        "automatically. Found on_boot:\n"
+        "turn_off_action handles state restoration automatically. Found on_boot:\n"
         f"{on_boot_serialized}"
     )
 
@@ -389,14 +374,17 @@ def test_ota_error_hook_respects_ble_scan_toggle() -> None:
     )
     assert target is not None, "expected !extend on ota_http_request"
 
-    # The on_error block should reference the ble_scan_enabled state — either
-    # via an `if` action gated on the switch / global, or by calling a script
-    # that does the gate.
     on_error = target.get("on_error", [])
     serialized = yaml.dump(on_error)
-    assert "ble_scan_enabled" in serialized, (
-        "OTA on_error hook must check `ble_scan_enabled` before restarting BLE "
-        "scan, otherwise users who toggled BLE off will have it silently "
-        "re-enabled after a failed OTA. Found on_error block:\n"
+    gated = [
+        call
+        for step in on_error
+        if isinstance(step, dict) and step.get("if", {}).get("condition") == {"switch.is_on": "ble_scan_enabled"}
+        for call in _start_scan_calls(step["if"].get("then"))
+    ]
+    assert gated and len(gated) == len(_start_scan_calls(on_error)), (
+        "OTA on_error hook must restart the BLE scan only in the `then` branch of "
+        "`switch.is_on: ble_scan_enabled`, otherwise users who toggled BLE off will "
+        "have it silently re-enabled after a failed OTA. Found on_error block:\n"
         f"{serialized}"
     )
