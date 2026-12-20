@@ -7064,8 +7064,11 @@ class TestEventCallbacks:
         await manager.async_discover()
         assert manager.devices["AA:BB:CC:DD:EE:FF"].esphome_config_entry_id == esphome_entry.entry_id
 
+        esphome_flow_handler = MagicMock()
+        esphome_flow_handler.async_get_options_flow.return_value = ESPHomeOptionsFlow()
         with (
-            patch.object(hass.config_entries.options, "async_create_flow", return_value=ESPHomeOptionsFlow()),
+            # Stands in for loading the real ESPHome integration and its dependencies.
+            patch("homeassistant.config_entries._async_get_flow_handler", AsyncMock(return_value=esphome_flow_handler)),
             patch.object(hass.config_entries, "async_schedule_reload"),
         ):
             await hass.config_entries.options.async_init(esphome_entry.entry_id)
