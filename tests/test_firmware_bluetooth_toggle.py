@@ -151,6 +151,38 @@ def test_disabling_ble_scan_reboots_to_drop_active_proxy_connections() -> None:
     )
 
 
+def _start_scan_calls(node: Any) -> list[Any]:
+    """Every `esp32_ble_tracker.start_scan` argument found anywhere in `node`."""
+    if isinstance(node, dict):
+        found = [v for k, v in node.items() if k == "esp32_ble_tracker.start_scan"]
+        return found + [call for v in node.values() for call in _start_scan_calls(v)]
+    if isinstance(node, list):
+        return [call for item in node for call in _start_scan_calls(item)]
+    return []
+
+
+def test_every_start_scan_asks_for_continuous_scanning() -> None:
+    """`start_scan` defaults to `continuous: false`, which clears the tracker's
+    continuous flag.
+
+    The switch's restored state runs turn_on_action before the BLE stack is up,
+    so that one scan is refused, and the tracker only starts scanning by itself
+    once the stack is up if the flag is still set. Without `continuous: true`
+    the proxy therefore never scans after a boot, with the switch showing on.
+    """
+    doc = _load_bluetooth_base()
+    sw = _find_switch_by_id(doc["switch"], "ble_scan_enabled")
+    assert sw is not None
+    on_error = [ota.get("on_error") for ota in doc["ota"]]
+    for where, actions in (("turn_on_action", sw.get("turn_on_action")), ("ota on_error", on_error)):
+        calls = _start_scan_calls(actions)
+        assert calls, f"{where} must start the scan"
+        for call in calls:
+            assert isinstance(call, dict) and call.get("continuous") is True, (
+                f"start_scan in {where} must set `continuous: true`; got {call!r}"
+            )
+
+
 def _action_contains_reboot(action: Any) -> bool:
     """True if `action` (any YAML node) is or contains a reboot call.
 

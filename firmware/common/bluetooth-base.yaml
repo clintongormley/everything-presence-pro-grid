@@ -68,7 +68,11 @@ switch:
     optimistic: true
     turn_on_action:
       - logger.log: "BLE Scan enabled — starting tracker scan"
+      # `continuous` defaults to false, which would also clear the tracker's own
+      # continuous flag. At boot this action runs before the BLE stack is up, so
+      # the scan is refused here and only that flag makes the tracker start it.
       - esp32_ble_tracker.start_scan:
+          continuous: true
     turn_off_action:
       - logger.log: "BLE Scan disabled — stopping tracker scan"
       - esp32_ble_tracker.stop_scan:
@@ -98,5 +102,6 @@ ota:
           then:
             - logger.log: "OTA failed — resuming BLE scan"
             - esp32_ble_tracker.start_scan:
+                continuous: true
           else:
             - logger.log: "OTA failed — BLE scan was disabled by user, leaving off"

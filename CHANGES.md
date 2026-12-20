@@ -15,6 +15,10 @@ firmware downloads, see the
     one in the group editor.
 - On Home Assistant 2026.12, renaming a sensor in the panel while choosing an
     area that has just been deleted keeps the new name instead of failing.
+- The Everything Presence Pro's Bluetooth proxy now scans after the device
+    restarts. Before, it could stay idle with the **BLE Scan** switch on, so Home
+    Assistant received no Bluetooth data from the device. Needs the firmware from
+    this release.
 - Home Assistant no longer logs a warning that Everything Presence Grid looks up
     devices in a way that stops working in Home Assistant 2027.8.
 
