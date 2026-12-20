@@ -9,8 +9,9 @@
 // Must run in a real browser: happy-dom has no cascade and resolves
 // :focus-visible as plain :focus, so it cannot tell keyboard focus from a mouse
 // press — the very distinction under test. `npm run test:browser` runs it.
-import { page, userEvent } from "@vitest/browser/context";
+
 import { describe, expect, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
 import "../../ui/epp-toggle.js";
 import "../../ui/epp-tooltip.js";
 import type { EppToggle } from "../../ui/epp-toggle.js";

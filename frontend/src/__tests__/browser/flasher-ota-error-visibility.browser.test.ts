@@ -14,8 +14,9 @@
 // Must run in a real browser: happy-dom has no layout engine, so every
 // getBoundingClientRect() below is zero and the assertions pass vacuously on the
 // bug as readily as on the fix. `npm run test:browser` runs it in Chromium.
-import { page } from "@vitest/browser/context";
+
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import "../../components/epp-flasher-view.js";
 import type { EppFlasherView } from "../../components/epp-flasher-view.js";
 import { setupLocalize } from "../../localize.js";
