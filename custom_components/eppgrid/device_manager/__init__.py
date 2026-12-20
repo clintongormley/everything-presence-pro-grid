@@ -347,16 +347,12 @@ class DeviceManager:
         # device are silent so we don't spam every subscriber on every poll.
         self._connection_failed: set[str] = set()
         self._device_list_callbacks: list[DeviceListCallback] = []
-        # Unsub callables for ESPHome config-entry change listeners, keyed by entry_id
-        self._entry_update_unsubs: dict[str, Any] = {}
         # Tracks fire-and-forget tasks scheduled by event handlers so
         # async_stop can drain them. Tasks self-remove via add_done_callback
         # so the set stays bounded under steady state.
         self._pending_tasks: set[asyncio.Task] = set()
-        # Flipped at the very top of async_stop. Guards
-        # `_ensure_esphome_entry_listener` so an in-flight async_discover
-        # can't re-register a listener after Phase 1 has already cleared
-        # `_entry_update_unsubs`.
+        # Set first in async_stop, so work still in flight there doesn't start
+        # pushes, streams or listeners.
         self._stopping: bool = False
         # Unsub callable for the targeted state-change tracker. Rebuilt
         # whenever the managed-device set changes — see _refresh_state_listener.
@@ -484,6 +480,13 @@ class DeviceManager:
 
     async def async_start(self) -> None:
         """Start discovery and event listeners."""
+        # Never use `entry.add_update_listener` for this: the entry belongs to
+        # ESPHome, whose options flow is an `OptionsFlowWithReload`, and Home
+        # Assistant refuses to save that for an entry with update listeners.
+        # Subscribed before discovery so an IP change during it is not missed.
+        self._unsub_listeners.append(
+            async_dispatcher_connect(self._hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_config_entry_changed)
+        )
         await self.async_discover()
         self._unsub_listeners.append(
             self._hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_entity_registry_updated)
@@ -536,6 +539,8 @@ class DeviceManager:
         if self._state_track_unsub is not None:
             self._state_track_unsub()
             self._state_track_unsub = None
+        if self._stopping:
+            return
         ent_reg = er.async_get(self._hass)
         entity_ids: list[str] = []
         # Iterate a snapshot of values — this method runs from event
@@ -556,10 +561,8 @@ class DeviceManager:
 
         Order matters:
 
-        1. Set ``_stopping`` so ``_ensure_esphome_entry_listener`` refuses
-           to re-register listeners, then cancel event/state listeners
-           and drop ``_entry_update_unsubs`` synchronously so no NEW work
-           is spawned (and no entry-update callbacks fire) while we drain.
+        1. Set ``_stopping``, then cancel event/state listeners synchronously
+           so no NEW work is spawned while we drain.
         2. Drain in-flight tasks (``_pending_tasks`` then
            ``_pending_closes``) under a bounded ``wait_for``. The tracked
            tasks (``_on_device_available``, ``_on_device_removed``,
@@ -576,20 +579,10 @@ class DeviceManager:
         """
         self._stopping = True
 
-        # Phase 1: stop new work being spawned. With ``_stopping`` set,
-        # any in-flight ``async_discover`` that resumes during the task
-        # drain will hit the guard in ``_ensure_esphome_entry_listener``
-        # and decline to re-register — so it's safe to clear the
-        # entry-update unsubs now, BEFORE the drain. Doing so closes the
-        # window where a concurrent ``hass.config_entries.async_update_entry``
-        # could fire ``_on_esphome_entry_updated`` against a manager
-        # that's already half-shut.
+        # Phase 1: stop new work being spawned.
         for unsub in self._unsub_listeners:
             unsub()
         self._unsub_listeners.clear()
-        for unsub in self._entry_update_unsubs.values():
-            unsub()
-        self._entry_update_unsubs.clear()
         if self._state_track_unsub is not None:
             self._state_track_unsub()
             self._state_track_unsub = None
@@ -1383,7 +1376,6 @@ class DeviceManager:
             if mac is None:
                 continue
 
-            host = _extract_host(device, entry.config_entry_id, self._hass)
             device_name = device.name_by_user or device.name or "EPP Device"
 
             is_new = mac not in self.devices
@@ -1403,9 +1395,6 @@ class DeviceManager:
             # If the same MAC is rediscovered under a different ESPHome
             # config entry (e.g. user removed and re-added the integration
             # without going through HA's device-removal flow):
-            #   - drop the stale entry-update listener so the rest of the
-            #     code doesn't leak it AND host-update events on the new
-            #     entry actually fire,
             #   - close any active session — its APIClient is bound to the
             #     old host and would otherwise keep being reused by
             #     get_session()/_push_config_to_device(),
@@ -1416,12 +1405,12 @@ class DeviceManager:
                 and existing.esphome_config_entry_id is not None
                 and existing.esphome_config_entry_id != entry.config_entry_id
             ):
-                stale_unsub = self._entry_update_unsubs.pop(existing.esphome_config_entry_id, None)
-                if stale_unsub is not None:
-                    stale_unsub()
                 self._pushing.discard(mac)
                 if mac in self._active_connections:
                     await self.async_close_session(mac)
+            # Read after the close above: until the device is recorded under this
+            # entry, a host change during that await is not picked up elsewhere.
+            host = _extract_host(device, entry.config_entry_id, self._hass)
             if existing is None:
                 self.devices[mac] = ManagedDevice(
                     mac=mac,
@@ -1438,10 +1427,6 @@ class DeviceManager:
                     device_id=device.id,
                 )
             self._device_id_to_mac[device.id] = mac
-            # Re-register the listener on every discovery — `_ensure_esphome_entry_listener`
-            # is idempotent (skips if already subscribed for this entry_id), so this
-            # is a no-op for unchanged entries and a fresh subscribe for new ones.
-            self._ensure_esphome_entry_listener(entry.config_entry_id)
 
             self._maybe_sync_repair_issue(
                 mac,
@@ -1567,8 +1552,8 @@ class DeviceManager:
         # for a known MAC (the user removed and re-added the ESPHome
         # integration without going through HA's device-removal flow), we
         # need to re-run discovery so the rediscovery branch in
-        # async_discover gets a chance to swap listeners and close the stale
-        # session. Skipping here would freeze us on the old entry forever.
+        # async_discover gets a chance to record the new entry and close the
+        # stale session. Skipping here would freeze us on the old entry forever.
         if device is not None:
             mac = _extract_mac(device)
             if mac and mac in self.devices and self.devices[mac].device_id == entry.device_id:
@@ -1729,33 +1714,14 @@ class DeviceManager:
             self._fire_device_list_changed()
 
     @callback
-    def _ensure_esphome_entry_listener(self, entry_id: str | None) -> None:
-        """Listen for changes to an ESPHome config entry, once per entry.
+    def _on_config_entry_changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        """Handle a change to any config entry — act only on updates to a managed device's."""
+        if change is ConfigEntryChange.UPDATED and any(
+            dev.esphome_config_entry_id == entry.entry_id for dev in self.devices.values()
+        ):
+            self._spawn(self._on_esphome_entry_updated(entry))
 
-        Never use ``entry.add_update_listener`` here: the entry belongs to
-        ESPHome, whose options flow is an ``OptionsFlowWithReload``, and Home
-        Assistant refuses to save that for an entry with update listeners.
-        """
-        # Refuse to register during shutdown — async_stop already cleared
-        # `_entry_update_unsubs` in Phase 1, and re-registering here would
-        # leak the listener past stop.
-        if self._stopping:
-            return
-        if entry_id is None or entry_id in self._entry_update_unsubs:
-            return
-        if self._hass.config_entries.async_get_entry(entry_id) is None:
-            return
-
-        @callback
-        def _on_entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
-            if change is ConfigEntryChange.UPDATED and entry.entry_id == entry_id:
-                self._spawn(self._on_esphome_entry_updated(self._hass, entry))
-
-        self._entry_update_unsubs[entry_id] = async_dispatcher_connect(
-            self._hass, SIGNAL_CONFIG_ENTRY_CHANGED, _on_entry_changed
-        )
-
-    async def _on_esphome_entry_updated(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    async def _on_esphome_entry_updated(self, entry: ConfigEntry) -> None:
         """Pick up IP changes from the ESPHome integration without an HA restart."""
         new_host = entry.data.get("host")
         for mac, dev in list(self.devices.items()):
@@ -1813,13 +1779,8 @@ class DeviceManager:
         await self.async_close_session(mac)
         self._store.devices.pop(mac, None)
         dev = self.devices.pop(mac, None)
-        if dev is not None:
-            if dev.device_id:
-                self._device_id_to_mac.pop(dev.device_id, None)
-            if dev.esphome_config_entry_id:
-                unsub = self._entry_update_unsubs.pop(dev.esphome_config_entry_id, None)
-                if unsub is not None:
-                    unsub()
+        if dev is not None and dev.device_id:
+            self._device_id_to_mac.pop(dev.device_id, None)
         # Drop the device's streams: nothing can ever arm them again. This is the
         # authoritative teardown, not a fallback — the close above fires on_stop, and
         # aioesphomeapi runs on_stop as an EAGER task: inline within our own
