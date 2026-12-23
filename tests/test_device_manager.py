@@ -9735,7 +9735,9 @@ def test_zone_entity_names_resolve_german():
 
     assert _resolve_zone_name("de", index=0, zone_name=None, target_count=False) == "Zone Restlicher Raum"
     assert _resolve_zone_name("de-CH", index=1, zone_name="Küche", target_count=True) == "Anzahl Ziele in Zone Küche"
-    assert _resolve_zone_name("de", index=0, zone_name=None, target_count=True) == "Anzahl Ziele in Zone Restlicher Raum"
+    assert (
+        _resolve_zone_name("de", index=0, zone_name=None, target_count=True) == "Anzahl Ziele in Zone Restlicher Raum"
+    )
 
 
 def test_resolve_zone_name_falls_back_to_english_for_unknown_language():
