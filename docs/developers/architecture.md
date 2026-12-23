@@ -750,8 +750,8 @@ re-renders, dashboard hot-reloads) and re-attaches `<eppgrid-panel>` rather than
 starting from scratch.
 
 **Localization:** `localize.ts` returns a `localize(key, params)` function
-backed by `IntlMessageFormat`, with `translations/{en,es,cs,de}.json` as the string
-catalogues. Zone *entity* display names are localized server-side in
+backed by `IntlMessageFormat`, with `translations/{en,es,cs,de}.json` as the
+string catalogues. Zone *entity* display names are localized server-side in
 `zone_name_translations.py` via the entity registry, since the relevant string
 keys are constructed dynamically per zone.
 

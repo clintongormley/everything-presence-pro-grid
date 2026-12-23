@@ -65,11 +65,11 @@
         "step": {
           "confirm": {
             "title": "Firmware von {device_name} aktualisieren",
-            "description": "Die Integration Everything Presence Grid erwartet Firmware **{required_version}**, aber auf **{device_name}** läuft **{current_version}**. Klicke auf **Absenden**, um die erforderliche Firmware jetzt drahtlos zu installieren. Das Gerät startet nach dem Flashen neu – das dauert normalerweise ein bis zwei Minuten. Einige Funktionen der Integration arbeiten möglicherweise nicht richtig, bis die Firmware aktualisiert ist."
+            "description": "Die Integration Everything Presence Grid erwartet Firmware **{required_version}**, aber auf **{device_name}** läuft **{current_version}**. Klicke auf **OK**, um die erforderliche Firmware jetzt drahtlos zu installieren. Das Gerät startet nach dem Flashen neu – das dauert normalerweise ein bis zwei Minuten. Einige Funktionen der Integration arbeiten möglicherweise nicht richtig, bis die Firmware aktualisiert ist."
           },
           "failed": {
             "title": "Update fehlgeschlagen",
-            "description": "Das Firmware-Update für **{device_name}** wurde nicht abgeschlossen. Wahrscheinlichste Ursache: Das Gerät ging offline oder der OTA-Download brach während des Flashens ab. Prüfe das Gerät und klicke dann auf **Absenden**, um es erneut zu versuchen.\n\nDetails: {error}"
+            "description": "Das Firmware-Update für **{device_name}** wurde nicht abgeschlossen. Wahrscheinlichste Ursache: Das Gerät ging offline oder der OTA-Download brach während des Flashens ab. Prüfe das Gerät und klicke dann auf **OK**, um es erneut zu versuchen.\n\nDetails: {error}"
           }
         },
         "progress": {
