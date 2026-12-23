@@ -125,6 +125,9 @@ directly.
     `tests.yml`, a failed install or a test failure on `beta` or `dev` is only a
     warning, so an unreleased HA cannot block a PR. After a failed install, that
     job skips the steps that need it. In `nightly.yml` both are real failures.
+    `stable` and `beta` install Home Assistant with its own
+    `package_constraints.txt`, so its indirect dependencies match what users
+    run. `aioesphomeapi` still floats to the latest version.
 - **When a test depends on a format HA or a bundled library produces, build the
     fixture through that library — never hardcode the string.** Issue #355 (the
     HA 2026.8 ESPHome `unique_id` format change) reached users despite the
