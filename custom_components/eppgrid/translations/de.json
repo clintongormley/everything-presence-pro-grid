@@ -1,0 +1,91 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Everything Presence Grid",
+        "description": "Richte die Kalibrierungsoberfläche und die Geräteverwaltung von Everything Presence Grid ein."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits konfiguriert. Es ist nur eine Konfiguration möglich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "sidebar_panel": "In der Seitenleiste anzeigen",
+          "show_room_calibration_tutorial": "Anleitung zur Raumkalibrierung anzeigen"
+        }
+      }
+    },
+    "abort": {
+      "not_loaded": "Die Integration Everything Presence Grid ist nicht geladen. Behebe das Problem oder lade die Integration neu und ändere dann ihre Optionen."
+    }
+  },
+  "exceptions": {
+    "integration_not_loaded": { "message": "Integration nicht geladen" },
+    "device_not_available": { "message": "Gerät nicht verfügbar" },
+    "device_not_connected": { "message": "Gerät nicht verbunden" },
+    "device_not_found": { "message": "Gerät nicht gefunden" },
+    "device_host_unknown": { "message": "Host des Geräts unbekannt" },
+    "connection_failed": { "message": "Verbindung zum Gerät fehlgeschlagen" },
+    "no_active_session": { "message": "Keine aktive Sitzung – rufe zuerst subscribe_device auf" },
+    "no_firmware_variant": { "message": "Keine Firmware-Variante für Modell {model} mit Netzwerktyp: {network}" },
+    "ota_unsupported": { "message": "Das Gerät unterstützt keine OTA-Updates" },
+    "ota_in_progress": { "message": "Für dieses Gerät läuft bereits ein OTA-Update" },
+    "ota_trigger_failed": { "message": "Gerät {mac} konnte nicht erreicht werden: {error}" },
+    "restart_button_unavailable": { "message": "Das Gerät konnte vor dem Update nicht neu gestartet werden: Es wurde keine Taste „Restart Device“ gefunden." },
+    "device_reboot_timeout": { "message": "Das Gerät ist nach dem Neustart vor dem Update nicht wieder online gegangen." },
+    "firmware_not_published": { "message": "Firmware {version} steht noch nicht zum Download bereit. Wahrscheinlich wird sie gerade noch veröffentlicht – bitte versuche es in Kürze erneut." },
+    "build_flags_unavailable": { "message": "Build-Flags des Geräts noch nicht verfügbar" },
+    "config_entry_not_found": { "message": "Konfigurationseintrag nicht gefunden" },
+    "only_esphome_can_be_deleted": { "message": "Mit diesem Befehl können nur ESPHome-Konfigurationseinträge gelöscht werden" },
+    "not_epp_device": { "message": "Der Konfigurationseintrag gehört nicht zu einem Everything-Presence-Pro-Gerät" },
+    "service_not_available": { "message": "Dienst {service} nicht verfügbar" },
+    "firmware_behind": { "message": "Firmware-Update erforderlich" },
+    "firmware_ahead": { "message": "Integrations-Update erforderlich" },
+    "entity_not_found": { "message": "Entität nicht gefunden" },
+    "entity_not_on_device": { "message": "Die Entität gehört nicht zu diesem Gerät" },
+    "too_many_configurations": { "message": "Es können nicht mehr als {max} Konfigurationen gespeichert werden – lösche zuerst eine" }
+  },
+  "entity": {
+    "binary_sensor": {
+      "device_group_occupancy": { "name": "Belegung" },
+      "device_group_static_presence": { "name": "Statische Präsenz" },
+      "device_group_motion_presence": { "name": "Bewegungspräsenz" },
+      "device_group_target_presence": { "name": "Zielpräsenz" },
+      "device_group_mmwave_presence": { "name": "mmWave-Präsenz" }
+    }
+  },
+  "issues": {
+    "firmware_behind": {
+      "title": "Firmware-Update für {device_name} erforderlich",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Firmware von {device_name} aktualisieren",
+            "description": "Die Integration Everything Presence Grid erwartet Firmware **{required_version}**, aber auf **{device_name}** läuft **{current_version}**. Klicke auf **Absenden**, um die erforderliche Firmware jetzt drahtlos zu installieren. Das Gerät startet nach dem Flashen neu – das dauert normalerweise ein bis zwei Minuten. Einige Funktionen der Integration arbeiten möglicherweise nicht richtig, bis die Firmware aktualisiert ist."
+          },
+          "failed": {
+            "title": "Update fehlgeschlagen",
+            "description": "Das Firmware-Update für **{device_name}** wurde nicht abgeschlossen. Wahrscheinlichste Ursache: Das Gerät ging offline oder der OTA-Download brach während des Flashens ab. Prüfe das Gerät und klicke dann auf **Absenden**, um es erneut zu versuchen.\n\nDetails: {error}"
+          }
+        },
+        "progress": {
+          "installing": "Firmware **{required_version}** wird auf **{device_name}** installiert. Das Gerät lädt die Firmware drahtlos herunter, startet neu und verbindet sich wieder. Das dauert normalerweise ein bis zwei Minuten."
+        }
+      }
+    },
+    "firmware_ahead": {
+      "title": "Integrations-Update für {device_name} erforderlich",
+      "description": "Auf {device_name} läuft Firmware **{current_version}**, aber die Integration Everything Presence Grid ist auf **{required_version}** festgelegt. Aktualisiere die Integration unter Einstellungen → Updates, damit sie mit der neueren Firmware kommunizieren kann. Einige Funktionen der Integration arbeiten möglicherweise nicht richtig, bis die Integration aktualisiert ist."
+    }
+  },
+  "services": {
+    "clear_heatmap": {
+      "name": "Heatmap löschen",
+      "description": "Löscht die gesammelte Präsenz-Heatmap der ausgewählten Everything-Presence-Grid-Sensoren. Ohne Ziel werden die Heatmaps aller verwalteten Sensoren gelöscht. Sensoren in einem Ausschlussblock (exclude) werden nie gelöscht."
+    }
+  }
+}

@@ -70,25 +70,25 @@ describe("epp-language-banner", () => {
 	});
 
 	it("dismiss persists the locale and hides the banner", async () => {
-		const el = await fixture("de");
+		const el = await fixture("pt");
 		expect(el.shadowRoot!.querySelector(".banner")).not.toBeNull();
 		(
 			el.shadowRoot!.querySelector("epp-icon-button") as HTMLElement
 		).dispatchEvent(new Event("click", { bubbles: true, composed: true }));
 		await el.updateComplete;
-		expect(isLangRequestDismissed("de")).toBe(true);
+		expect(isLangRequestDismissed("pt")).toBe(true);
 		expect(el.shadowRoot!.querySelector(".banner")).toBeNull();
 	});
 
 	it("reappears for a different unshipped locale after dismissing another", async () => {
-		persistDismissedLangRequest("de");
+		persistDismissedLangRequest("pt");
 		const el = await fixture("fr");
 		expect(el.shadowRoot!.querySelector(".banner")).not.toBeNull();
 	});
 
 	it("keeps an earlier-dismissed locale dismissed after dismissing another", async () => {
 		persistDismissedLangRequest("fr");
-		persistDismissedLangRequest("de");
+		persistDismissedLangRequest("pt");
 		// Switching back to the first dismissed locale must stay hidden.
 		const el = await fixture("fr");
 		expect(el.shadowRoot!.querySelector(".banner")).toBeNull();

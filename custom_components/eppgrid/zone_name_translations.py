@@ -34,4 +34,10 @@ ZONE_NAMES: dict[str, dict[str, str]] = {
         "zone_rest_of_room_target_count": "Počet cílů v zóně Zbytek místnosti",
         "zone_with_name_target_count": "Počet cílů v zóně {name}",
     },
+    "de": {
+        "zone_rest_of_room": "Zone Restlicher Raum",
+        "zone_with_name": "Zone {name}",
+        "zone_rest_of_room_target_count": "Anzahl Ziele in Zone Restlicher Raum",
+        "zone_with_name_target_count": "Anzahl Ziele in Zone {name}",
+    },
 }

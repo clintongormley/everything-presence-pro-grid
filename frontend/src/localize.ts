@@ -1,9 +1,10 @@
 import { IntlMessageFormat } from "intl-messageformat";
 import cs from "./translations/cs.json";
+import de from "./translations/de.json";
 import en from "./translations/en.json";
 import es from "./translations/es.json";
 
-const LANGUAGES: Record<string, Record<string, unknown>> = { cs, en, es };
+const LANGUAGES: Record<string, Record<string, unknown>> = { cs, de, en, es };
 
 type Params = Record<string, string | number>;
 

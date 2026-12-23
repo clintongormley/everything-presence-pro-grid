@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import cs from "../../translations/cs.json";
+import de from "../../translations/de.json";
 import en from "../../translations/en.json";
 import es from "../../translations/es.json";
 import { integrationPageLink } from "../integration-page.js";
@@ -27,6 +28,7 @@ describe("integration update wording", () => {
 		["en", en, "Settings → Updates", "Open in Marketplace"],
 		["es", es, "Ajustes → Actualizaciones", "Abrir en Marketplace"],
 		["cs", cs, "Nastavení → Aktualizace", "Otevřít v Marketplace"],
+		["de", de, "Einstellungen → Updates", "Im Marketplace öffnen"],
 	])("%s points to the updates page, not HACS", (_lang, t, path, open) => {
 		expect(t.protocol.firmware_ahead).toContain(path);
 		expect(t.protocol.firmware_ahead).not.toContain("HACS");

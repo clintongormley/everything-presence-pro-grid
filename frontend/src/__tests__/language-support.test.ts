@@ -37,6 +37,19 @@ describe("getLanguageSupport", () => {
 		});
 	});
 
+	it("marks German available, covering its region variants", () => {
+		expect(getLanguageSupport({ locale: { language: "de" } })).toEqual({
+			available: true,
+			code: "de",
+			baseCode: "de",
+		});
+		expect(getLanguageSupport({ locale: { language: "de-CH" } })).toEqual({
+			available: true,
+			code: "de-CH",
+			baseCode: "de",
+		});
+	});
+
 	it("marks an unshipped language unavailable and keeps the full locale", () => {
 		expect(getLanguageSupport({ locale: { language: "pt-BR" } })).toEqual({
 			available: false,

@@ -4,6 +4,12 @@ User-facing changes to Everything Presence Grid. For full release assets and
 firmware downloads, see the
 [GitHub releases page](https://github.com/clintongormley/everything-presence-pro-grid/releases).
 
+## Unreleased
+
+- **German translation.** The panel and dashboard card are now available in
+    German (Deutsch), shown automatically when Home Assistant is set to German
+    (#473).
+
 ## v1.12.0 — 2026-12-23
 
 - On Home Assistant 2026.12, deleting an area that a device group was placed in

@@ -153,7 +153,7 @@ Top-level files:
     formatter cache.
 - **`types.ts`, `constants.ts`, `styles.ts`** — shared types, SVG / catalog /
     threshold constants, HA theme tokens and reusable CSS fragments.
-- **`translations/en.json`, `es.json`, `cs.json`** — user-facing strings for the
+- **`translations/en.json`, `es.json`, `cs.json`, `de.json`** — user-facing strings for the
     panel, nested keys.
 
 ### `components/`
