@@ -45,8 +45,7 @@ export const ENTITY_DEFAULTS: Record<string, boolean> = {
  *   - `PanelHost` interface in `controllers/panel-host.ts`
  *   - `GridStateController.applyLayout`'s `set_settings` payload and
  *     `saveSettings` back-sync in `controllers/grid-state-controller.ts`
- *   - translation keys (label + info) in `translations/en.json` and
- *     `translations/es.json`
+ *   - translation keys (label + info) in every catalogue under `translations/`
  *
  * Test fixtures driven by `SETTINGS_FIELD_MAP` (e.g. `seedDefaultPanelState`)
  * pick up the new field automatically; tests that hand-build payloads

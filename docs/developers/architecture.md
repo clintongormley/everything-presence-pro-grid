@@ -90,7 +90,7 @@ everything-presence-pro-grid/
 │   │   │   └── overview-store.ts    # Module-level ref-counted store (one WS sub per device)
 │   │   ├── panel-mount-guard.ts     # Re-mount guard for HA frontend rebuilds
 │   │   ├── localize.ts              # IntlMessageFormat translation factory + language-availability detection
-│   │   ├── translations/            # en.json, es.json, cs.json (nested string keys)
+│   │   ├── translations/            # en.json, es.json, cs.json, de.json (nested string keys)
 │   │   ├── types.ts                 # Shared type definitions
 │   │   ├── constants.ts             # SVG data, catalog, labels, thresholds
 │   │   ├── styles.ts                # HA theme tokens, reusable CSS fragments
@@ -750,8 +750,8 @@ re-renders, dashboard hot-reloads) and re-attaches `<eppgrid-panel>` rather than
 starting from scratch.
 
 **Localization:** `localize.ts` returns a `localize(key, params)` function
-backed by `IntlMessageFormat`, with `translations/{en,es}.json` as the string
-catalogues. Zone *entity* display names are localized server-side in
+backed by `IntlMessageFormat`, with `translations/{en,es,cs,de}.json` as the
+string catalogues. Zone *entity* display names are localized server-side in
 `zone_name_translations.py` via the entity registry, since the relevant string
 keys are constructed dynamically per zone.
 

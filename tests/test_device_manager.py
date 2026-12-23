@@ -9729,6 +9729,17 @@ def test_zone_entity_names_resolve_czech():
     assert _resolve_zone_name("cs", index=0, zone_name=None, target_count=True) == "Počet cílů v zóně Zbytek místnosti"
 
 
+def test_zone_entity_names_resolve_german():
+    """German locale returns German zone names with prefix translated, user name verbatim."""
+    from custom_components.eppgrid.device_manager import _resolve_zone_name
+
+    assert _resolve_zone_name("de", index=0, zone_name=None, target_count=False) == "Zone Restlicher Raum"
+    assert _resolve_zone_name("de-CH", index=1, zone_name="Küche", target_count=True) == "Anzahl Ziele in Zone Küche"
+    assert (
+        _resolve_zone_name("de", index=0, zone_name=None, target_count=True) == "Anzahl Ziele in Zone Restlicher Raum"
+    )
+
+
 def test_resolve_zone_name_falls_back_to_english_for_unknown_language():
     """Unknown languages fall back to English."""
     from custom_components.eppgrid.device_manager import _resolve_zone_name
@@ -9759,6 +9770,9 @@ def test_resolve_zone_name_strips_redundant_zone_prefix():
 
     # Czech: English default "Zone 3" → localized "Zóna 3"
     assert _resolve_zone_name("cs", index=3, zone_name="Zone 3", target_count=False) == "Zóna 3"
+
+    # German: the prefix is "Zone" as in English → no double prefix
+    assert _resolve_zone_name("de", index=3, zone_name="Zone 3", target_count=True) == "Anzahl Ziele in Zone 3"
 
     # Names not starting with the prefix still get it
     assert _resolve_zone_name("en", index=1, zone_name="Kitchen", target_count=False) == "Zone Kitchen"
